@@ -684,6 +684,7 @@ def test_multi_job_qa_labels_runs_and_lists_on_each_job(client, env):
     instr = (env.config.DATA_DIR / "qa" / qid / "t1" / "instruction.md").read_text()
     assert "reference_solution" in instr and "reward_correctness" in instr and "worker lost" in instr
     assert "lowest-reward and the highest-reward" in instr and ">= 0.5" in instr
+    assert "programmatic or visual" in instr and "at or above the oracle" in instr
     assert [v["id"] for v in qa.reports_for_job(c, oracle_job)] == [qid] == [v["id"] for v in qa.reports_for_job(c, model_job)]
     assert cl.post("/qa", json={"job_ids": [], "task_ids": ["t1"], "model": config.MODELS[0]}, headers=h).status_code == 400
 

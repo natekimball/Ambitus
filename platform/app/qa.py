@@ -129,10 +129,14 @@ A. **From the rollouts (problems seen in practice):**
    build failures.
 3. **grader_behavior**: a criterion that always passes regardless, flips between near-identical outputs, or where
    the LLM judge contradicts the programmatic checks.
-4. **reference_solution**: if oracle runs exist, the reference should pass every **programmatic** criterion (reward
-   1.0 with the judge off). For each criterion the oracle fails, decide whether the grader is wrong or the reference
-   solution doesn't satisfy the instruction, and say which. If no oracle run was included, say in one low-severity
-   flag that the reference check could not be done.
+4. **reference_solution**: if oracle runs exist, the reference (known-good) solution should get **full marks**.
+   For **every criterion the oracle fails, programmatic or visual**, open the oracle's render and decide which:
+   (a) the reference really doesn't satisfy that requirement → fix the reference solution (or relax the criterion);
+   (b) the requirement can't be verified from the render (e.g. hidden from the camera) → also flag `grading_method`;
+   (c) the judge/check is wrong → also flag `grader_behavior`. Say which and why, citing the judge's note.
+   If any model scores **at or above the oracle**, flag that rewards above the reference aren't meaningful until the
+   reference reaches full marks (high severity). If no oracle run was included, say in one low-severity flag that
+   the reference check could not be done.
 5. **reward_correctness**: compare high- and low-reward runs (across models and the oracle). **Required:** for each
    task, open (Read tool) the render of the lowest-reward and the highest-reward completed run, and the oracle's if
    present, before writing any reward finding; don't rely on the judge's note alone. Check each criterion's
