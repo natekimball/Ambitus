@@ -283,17 +283,27 @@ erDiagram
 
 ```mermaid
 stateDiagram-v2
-    [*] --> queued: job created (tasks × attempts rows, one transaction)
-    queued --> running: worker claim (atomic UPDATE, new claim_token + lease)
-    queued --> cancelled: cancel (same transaction, so it's never claimed or started)
-    running --> completed: harbor result has a reward (even 0)
-    running --> failed: infra | task | timeout
-    running --> cancelled: cancel seen within ~2s → stop harbor, delete sandbox
-    failed --> [*]
+    [*] --> queued: job created
+    queued --> running: claimed
+    queued --> cancelled: cancel
+    running --> completed: graded
+    running --> failed: error
+    running --> cancelled: cancel
+    failed --> queued: infra retry
     completed --> [*]
+    failed --> [*]
     cancelled --> [*]
-    failed --> queued: infra & retries left → NEW row (try_no+1, retry_of, backoff)
 ```
+
+| Transition | What happens |
+|---|---|
+| job created → **queued** | One row per task × attempt, all inserted in one transaction |
+| queued → **running** (claimed) | A worker claims it atomically: new `claim_token` + 60 s lease |
+| queued → **cancelled** | Cancelled in the same transaction as the cancel request, so it's never claimed or started |
+| running → **completed** (graded) | Harbor's grader produced a reward (any value, including 0) |
+| running → **failed** (error) | `infra`, `task` or `timeout` (§9); an agent timeout still keeps its grade |
+| running → **cancelled** | The worker sees the cancel within ~2 s, stops Harbor and deletes the sandbox |
+| failed → **queued** (infra retry) | Retryable infra failure with budget left: a **new** row (`try_no+1`, `retry_of`, backoff); the failed row stays |
 
 
 ### The worker's two loops (`app/worker.py`)
