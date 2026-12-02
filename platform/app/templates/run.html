@@ -19,7 +19,7 @@
 {% else %}<a href="/runs/{{ r.id }}/files/{{ m.path }}"><img src="/runs/{{ r.id }}/files/{{ m.path }}" style="max-width:100%;max-height:480px;border:1px solid #ddd"></a>{% endif %}</div>{% endfor %}{% endif %}
 {% if report %}<h3>Grader report</h3>
 <table><tr><th>Criterion</th><th>Kind</th><th>Weight</th><th>Result</th><th>Note</th></tr>
-{% for c in report.results %}<tr><td><code>{{ c.id }}</code></td><td>{{ c.kind }}</td><td>{{ c.weight }}</td>
+{% for c in report.results %}<tr><td><code>{{ c.id }}</code>{% if c.text %}<div>{{ c.text }}</div>{% endif %}</td><td>{{ c.kind }}</td><td>{{ c.weight }}</td>
 <td>{% if c.passed is none %}skipped{% elif c.passed %}✅ pass{% else %}❌ fail{% endif %}</td><td class="muted">{{ c.note }}</td></tr>{% endfor %}</table>
 {% if report.missing_deliverables %}<p>Missing deliverables: {{ report.missing_deliverables }}</p>{% endif %}{% endif %}
 

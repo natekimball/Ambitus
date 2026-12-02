@@ -1,17 +1,72 @@
 {% extends "base.html" %}
+{% block head %}
+<style>
+ details.task-qa{margin:0 0 18px}
+ details.task-qa > summary{font-size:15px;color:#1d1d1f}
+ details.qa-more > summary{margin:8px 0 4px}
+</style>
+{% endblock %}
 {% block body %}
+{% macro flag_label(flags) -%}
+{%- set n = flags|length -%}
+{%- if n == 0 -%}none
+{%- else -%}
+{%- set high = flags|selectattr('severity', 'equalto', 'high')|list|length -%}
+{{ n }}{% if high %} <span class="muted">({{ high }} high)</span>{% endif %}
+{%- endif -%}
+{%- endmacro %}
+{% macro report_rows(items) -%}
+{% for v in items %}<tr>
+<td><a href="/qa/{{ v.id }}"><code>{{ v.id }}</code></a></td>
+<td><span class="st {{ v.status }}">{{ v.status }}</span></td>
+<td>{% for t in v.task_ids %}<a href="/tasks/{{ t }}">{{ t }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</td>
+<td>{% for j in v.job_ids %}<a href="/jobs/{{ j }}"><code>{{ j }}</code></a>{% if not loop.last %} {% endif %}{% endfor %}</td>
+<td>{{ flag_label(v.flags) }}</td>
+<td class="muted">{{ v.created_at|ts }}</td>
+</tr>{% endfor %}
+{%- endmacro %}
 <h2>Task QA</h2>
-<p class="muted">Results per task across all QA runs, newest first. Start QA from <a href="/jobs">Jobs</a> (tick several jobs, e.g. oracle + models) or from a finished job's page.</p>
+<p class="muted">Newest reports first. Open a task to see every report that covered it and the flags from those runs. Start QA from <a href="/jobs">Jobs</a> (tick several jobs, e.g. oracle + models) or from a finished job's page.</p>
+
+<h3>Reports</h3>
+{% if reports %}
+<table><tr><th>Report</th><th>Status</th><th>Tasks</th><th>Source jobs</th><th>Flags</th><th>When</th></tr>
+{{ report_rows(reports[:5]) }}
+</table>
+{% if reports|length > 5 %}
+<details class="qa-more"><summary>Show {{ reports|length - 5 }} older report{{ 's' if reports|length - 5 != 1 }}</summary>
+<table><tr><th>Report</th><th>Status</th><th>Tasks</th><th>Source jobs</th><th>Flags</th><th>When</th></tr>
+{{ report_rows(reports[5:]) }}
+</table>
+</details>
+{% endif %}
+{% else %}<p>No QA runs yet.</p>{% endif %}
+
+{% if by_task %}
+<h3>Tasks</h3>
 {% for task_id, entries in by_task.items() %}
+{% set ns = namespace(high=0, medium=0, low=0, bad=0) %}
+{% for e in entries %}
+{% if e.status != 'completed' %}{% set ns.bad = ns.bad + 1 %}{% endif %}
+{% for f in e.flags %}
+{% if f.severity == 'high' %}{% set ns.high = ns.high + 1 %}
+{% elif f.severity == 'medium' %}{% set ns.medium = ns.medium + 1 %}
+{% else %}{% set ns.low = ns.low + 1 %}{% endif %}
+{% endfor %}{% endfor %}
 <h3><a href="/tasks/{{ task_id }}">{{ task_id }}</a></h3>
+<details class="task-qa"><summary>{{ entries|length }} report{{ 's' if entries|length != 1 }}
+· {% set nflags = ns.high + ns.medium + ns.low %}{% if nflags %}{{ nflags }} flag{{ 's' if nflags != 1 }} ({% if ns.high %}{{ ns.high }} high{% endif %}{% if ns.medium %}{% if ns.high %}, {% endif %}{{ ns.medium }} medium{% endif %}{% if ns.low %}{% if ns.high or ns.medium %}, {% endif %}{{ ns.low }} low{% endif %}){% else %}no flags{% endif %}
+{% if ns.bad %} · {{ ns.bad }} not completed{% endif %}</summary>
 {% for e in entries %}<div class="card"><a href="/qa/{{ e.report_id }}">report <code>{{ e.report_id }}</code></a> on
 job{{ 's' if e.job_ids|length != 1 }} {% for j in e.job_ids %}<a href="/jobs/{{ j }}"><code>{{ j }}</code></a> {% endfor %} · <span class="st {{ e.status }}">{{ e.status }}</span> · <span class="muted">{{ e.created_at|ts }}</span>
 {% if e.error %}<p style="color:#b3261e">{{ e.error }}</p>{% endif %}
-{% if e.status == 'completed' %}{% set flags = e.flags %}{% if flags %}<table><tr><th>Severity</th><th>Category</th><th>Issue</th><th>Recommendation</th><th>Evidence</th></tr>
-{% for f in flags %}<tr><td><span class="st {{ {'high':'failed','medium':'running','low':'queued'}[f.severity] }}">{{ f.severity }}</span></td>
+{% if e.status == 'completed' %}{% if e.flags %}<table><tr><th>Severity</th><th>Category</th><th>Issue</th><th>Recommendation</th><th>Evidence</th></tr>
+{% for f in e.flags %}<tr><td><span class="st {{ {'high':'failed','medium':'running','low':'queued'}[f.severity] }}">{{ f.severity }}</span></td>
 <td>{{ f.category|replace('_',' ') }}</td><td>{{ f.issue }}</td><td>{{ f.recommendation }}</td>
-<td class="muted">{% for e in f.evidence %}<div>{% if e.run_id %}<a href="/runs/{{ e.run_id }}"><code>{{ e.run_id }}</code></a> {% endif %}<code>{{ e.file }}</code>{% if e.excerpt %}: “{{ e.excerpt[:200] }}”{% endif %}</div>{% endfor %}</td></tr>
+<td class="muted">{% for ev in f.evidence %}<div>{% if ev.run_id %}<a href="/runs/{{ ev.run_id }}"><code>{{ ev.run_id }}</code></a> {% endif %}<code>{{ ev.file }}</code>{% if ev.excerpt %}: “{{ ev.excerpt[:200] }}”{% endif %}</div>{% endfor %}</td></tr>
 {% endfor %}</table>{% else %}<p class="muted">No issues flagged.</p>{% endif %}{% endif %}
 </div>{% endfor %}
-{% else %}<p>No QA runs yet.</p>{% endfor %}
+</details>
+{% endfor %}
+{% endif %}
 {% endblock %}

@@ -363,6 +363,36 @@ def test_artifact_path_traversal_blocked(client, env):
         assert cl.get(f"/runs/{rid}/files/{bad}").status_code == 404
 
 
+def test_run_page_shows_criterion_text(client, env):
+    """The grader table shows the rubric sentence, from the report when present and from the task rubric otherwise."""
+    import json as _j
+    from pathlib import Path
+    cl, config = client
+    c, jid = make_job(env)
+    rid = runs(c, jid)[0]["id"]
+    trial = env.config.RUNS_DIR / rid / "t"
+    (trial / "verifier").mkdir(parents=True)
+    (trial / "verifier" / "report.json").write_text(_j.dumps({"reward": 0.5, "results": [
+        {"id": "knife_order", "kind": "visual", "weight": 2, "passed": False, "text": "right-to-left carving, bread, chef, paring", "note": "tips"},
+        {"id": "named_objects", "kind": "programmatic", "weight": 1, "passed": True, "note": "missing=[]"},
+    ]}))
+    path = c.execute("SELECT path FROM tasks WHERE task_id='t1'").fetchone()["path"]
+    (Path(path) / "tests").mkdir(exist_ok=True)
+    (Path(path) / "tests" / "rubric.json").write_text(_j.dumps({"criteria": [
+        {"id": "named_objects", "text": "Objects magnetic_board and the four knives exist"},
+    ]}))
+    c.execute("UPDATE runs SET trial_dir=?, status='completed', reward=0.5 WHERE id=?", (str(trial), rid))
+    config.DEV_LOGIN = True
+    cl.post("/auth/dev", data={"email": "a@ambitus.ai"})
+    page = cl.get(f"/runs/{rid}").text
+    assert "right-to-left carving, bread, chef, paring" in page
+    assert "Objects magnetic_board and the four knives exist" in page
+    api = cl.get(f"/runs/{rid}", headers={"Authorization": "Bearer tok"}).json()
+    by_id = {row["id"]: row["text"] for row in api["report"]["results"]}
+    assert by_id["knife_order"].startswith("right-to-left")
+    assert "magnetic_board" in by_id["named_objects"]
+
+
 def test_spec_paths_serve_the_api(client):
     cl, _ = client
     h = {"Authorization": "Bearer tok"}
@@ -803,8 +833,32 @@ def test_qa_report_and_qa_pages_render(client, env):
     page = cl.get(f"/qa/{qid}").text
     assert "2 tasks, one QA run each" in page and page.count("QA agent's transcript") == 2
     assert "knife order judged visually" in page and "No issues flagged." in page and "focus here" in page
-    assert "knife order judged visually" in cl.get("/qa").text
+    qa_page = cl.get("/qa").text
+    assert "knife order judged visually" in qa_page
+    assert qa_page.index(">Reports<") < qa_page.index(">Tasks<") < qa_page.index(">t1<")
+    assert 'class="task-qa"' in qa_page and 'class="task-qa" open' not in qa_page
+    assert '<details class="qa-more">' not in qa_page
     assert "(1 high)" in cl.get(f"/jobs/{jid}").text
+
+
+def test_qa_index_truncates_after_five_reports():
+    """The report list shows five rows; the rest stay behind one expander. Task sections start closed."""
+    from app.web import templates
+    reports = [{
+        "id": f"r{i}", "status": "completed", "task_ids": ["t1"], "job_ids": ["j1"],
+        "flags": [{"severity": "high"}] if i == 0 else [], "created_at": 1_700_000_000 - i,
+    } for i in range(6)]
+    html = templates.get_template("qa.html").render(user=None, reports=reports, by_task={
+        "t1": [{"report_id": "r0", "job_ids": ["j1"], "created_at": 1, "status": "completed", "error": None,
+                "flags": [{"severity": "high", "category": "check_design", "issue": "knife order",
+                           "recommendation": "check it", "evidence": [{"run_id": None, "file": "rubric.json",
+                                                                        "excerpt": "order"}]}]}],
+    })
+    assert html.index(">r0<") < html.index('class="qa-more"') < html.index(">r5<")
+    assert "Show 1 older report" in html and ">r4<" in html.split('class="qa-more"')[0]
+    assert 'class="task-qa" open' not in html
+    assert "1 flag (1 high)" in html
+    assert "knife order" in html
 
 
 def test_bundle_extracts_trajectory_screenshots(env):

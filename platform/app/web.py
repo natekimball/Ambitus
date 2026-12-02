@@ -156,6 +156,25 @@ def run_json(r, full=False):
     return d
 
 
+def with_criterion_text(conn, run, report):
+    """Each grader row shows the rubric sentence, not only its id. Visual rows already carry `text`;
+    programmatic rows written by older grade.py do not, so those come from the task version's rubric."""
+    if not report or not isinstance(report.get("results"), list):
+        return report
+    missing = [c for c in report["results"] if isinstance(c, dict) and not c.get("text")]
+    texts = {}
+    if missing:
+        try:
+            path, _ = tasks.resolve(conn, run["task_id"], run["task_version"])
+            rubric = json.loads((Path(path) / "tests" / "rubric.json").read_text())
+            texts = {c["id"]: c.get("text", "") for c in rubric.get("criteria", []) if isinstance(c, dict) and c.get("id")}
+        except (OSError, json.JSONDecodeError, TypeError, KeyError):
+            texts = {}
+    for c in missing:
+        c["text"] = texts.get(c.get("id"), "")
+    return report
+
+
 def trial_path(r) -> Path | None:
     """Where the run's Harbor trial lives: recorded when it finishes; while running, the worker's fixed layout
     (data/runs/<run_id>/<task>__<run_id>), where Harbor's live stream writes the transcript as the agent works."""
@@ -299,7 +318,7 @@ def api_run(run_id: str, user=Depends(api_user), c=Depends(conn)):
     if not r:
         raise HTTPException(404, "run not found")
     d = run_json(r, full=True)
-    d["report"] = load_json(Path(r["trial_dir"]) / "verifier" / "report.json") if r["trial_dir"] else None
+    d["report"] = with_criterion_text(c, r, load_json(Path(r["trial_dir"]) / "verifier" / "report.json") if r["trial_dir"] else None)
     return d
 
 
@@ -466,7 +485,7 @@ def run_page(run_id: str, request: Request, c=Depends(conn)):
         for st in transcript.get("steps") or []:
             for res in (st.get("observation") or {}).get("results") or []:
                 res["display"] = _display_result(res.get("content"))
-    report = load_json(Path(r["trial_dir"]) / "verifier" / "report.json") if r["trial_dir"] else None
+    report = with_criterion_text(c, r, load_json(Path(r["trial_dir"]) / "verifier" / "report.json") if r["trial_dir"] else None)
     can_retry = r["status"] in db.TERMINAL and r["try_no"] == max(x["try_no"] for x in related)
     files = run_files(r)
     media = [{"path": f, "size": (trial_path(r) / f).stat().st_size} for f in files
