@@ -241,56 +241,30 @@ ASCII version (for a terminal or whiteboard):
 
 ```mermaid
 erDiagram
-    tasks ||--o{ runs : "task_id"
-    tasks ||--o{ task_releases : "versions"
+    direction LR
     jobs ||--o{ runs : contains
-    runs ||--o| runs : "retry_of"
+    tasks ||--o{ task_releases : "versions v1, v2"
+    tasks ||--o{ runs : "task_id + task_version"
+    runs ||--o| runs : retry_of
     qa_reports ||--o{ qa_task_runs : "one per task"
-    qa_task_runs }o--|| jobs : "qa_job_id (kind=qa)"
-    qa_reports { text id PK
-           text job_ids "QA'd jobs (JSON)"
-           text task_ids
-           text context
-           text model }
-    qa_task_runs { text qa_id PK
-           text task_id PK
-           text qa_job_id FK }
-    tasks { text task_id PK "directory name, e.g. red-cube"
-            int latest_version
-            text path "latest version's directory"
-            text instruction
-            text task_toml }
-    task_releases { text task_id PK
-            int version PK "1, 2, ..."
-            text path "data/tasks/id/vN"
-            text content_hash "change detection"
-            text task_toml }
+    qa_task_runs }o--|| jobs : "QA job"
     jobs { text id PK
-           text created_by
-           text agent
            text model
-           int n_attempts
-           real cancel_requested_at
-           text kind "rollout | qa" }
+           text kind "rollout or qa" }
     runs { text id PK
-           text job_id FK
-           text task_id FK
-           int task_version "pinned version"
-           int attempt "1..n"
-           int try_no "1 = original"
-           text retry_of FK
            text status
-           text failure_kind "infra|task|timeout"
-           text error
-           text log_tail
+           text failure_kind
            real reward
            text claim_token "fencing"
-           real lease_expires_at
-           int cancel_requested
-           int manual "1 = manual retry (fresh auto budget)"
-           real cost_usd "agent cost from Harbor"
-           real not_before "retry backoff"
-           text trial_dir "artifact folder" }
+           real lease_expires_at }
+    tasks { text task_id PK
+            int latest_version }
+    task_releases { int version PK
+            text path }
+    qa_reports { text id PK
+           text job_ids }
+    qa_task_runs { text task_id PK
+           text qa_job_id FK }
 ```
 
 * **Job status is derived, not stored.** It's computed from its runs (queued / running / cancelling / cancelled / completed), so it can never disagree with them.
@@ -309,16 +283,17 @@ erDiagram
 
 ```mermaid
 stateDiagram-v2
-    [*] --> queued: job created (tasks × attempts rows, one transaction)
-    queued --> running: worker claim (atomic UPDATE, new claim_token + lease)
-    queued --> cancelled: cancel (same transaction; never starts)
-    running --> completed: harbor result has a reward (even 0)
-    running --> failed: infra | task | timeout
-    running --> cancelled: cancel seen within ~2s → stop harbor, delete sandbox
-    failed --> [*]
+    direction LR
+    [*] --> queued: job created
+    queued --> running: worker claim
+    queued --> cancelled: cancel
+    running --> completed: graded (any reward)
+    running --> failed: infra / task / timeout
+    running --> cancelled: cancel
+    failed --> queued: infra retry (new linked row)
     completed --> [*]
+    failed --> [*]
     cancelled --> [*]
-    failed --> queued: infra & retries left → NEW row (try_no+1, retry_of, backoff)
 ```
 
 
@@ -329,37 +304,16 @@ stateDiagram-v2
 **Per-run watch loop** (one per active run, inside `execute`):
 
 ```mermaid
-flowchart TD
-    A([claimed run: status=running, claim_token, lease = now+60s]) --> B[write harbor-config.json<br/>start harbor trial start<br/>own process group, PDEATHSIG]
-    B --> C{harbor exited<br/>within 2 s?}
-    C -- yes --> F[finalize: read result.json,<br/>classify, write terminal state<br/>WHERE claim_token = mine]
-    C -- no --> D{worker shutting down?}
-    D -- yes --> S1[reason = shutdown]
-    D -- no --> E{past platform deadline?}
-    E -- yes --> S2[reason = deadline: Harbor hung]
-    E -- no --> H{10 s since last heartbeat?}
-    H -- yes --> HB[extend lease<br/>WHERE claim_token = mine]
-    HB --> HL{row updated?}
-    HL -- no --> S3[reason = lost lease]
-    HL -- yes --> R
-    H -- no --> R[read cancel_requested, claim_token]
-    R --> RT{token still mine?}
-    RT -- no --> S3
-    RT -- yes --> RC{cancel_requested?}
-    RC -- yes --> S4[reason = cancel]
-    RC -- no --> C
-    S1 --> K[stop harbor: SIGINT, 45 s grace,<br/>then SIGKILL]
-    S2 --> K
-    S3 --> K
-    S4 --> K
-    K --> X[delete sandbox by run_id label<br/>safety net, idempotent]
-    F --> X2[delete sandbox by run_id label<br/>safety net, idempotent]
-    X --> L{reason}
-    L -- lost lease --> N([write nothing:<br/>the reaper owns the run now])
-    L -- cancel --> CN([status = cancelled])
-    L -- shutdown --> SH([failed: infra, requeued at once,<br/>no retry budget used])
-    L -- deadline --> DL([failed: infra, auto-retry])
-    X2 --> DONE([completed / failed])
+flowchart LR
+    A([claimed run<br/>token + 60 s lease]) --> B[start harbor<br/>own process group]
+    B --> C{harbor exited?<br/>wait up to 2 s}
+    C -- yes --> F[read result.json<br/>classify + write state<br/>fenced by claim_token]
+    C -- no --> CHK{any stop reason?<br/>shutdown · deadline ·<br/>lease lost · cancel<br/>renew lease every 10 s}
+    CHK -- no --> C
+    CHK -- yes --> K[stop harbor<br/>SIGINT, then SIGKILL]
+    K --> X[delete sandbox<br/>by run_id label]
+    F --> X
+    X --> R([lost lease: write nothing<br/>cancel: cancelled<br/>shutdown: requeue now<br/>deadline: infra retry<br/>otherwise: completed / failed])
 ```
 
 ### Sequence: one run, happy path
