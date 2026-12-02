@@ -224,11 +224,12 @@ class Worker:
         run_dir.mkdir(parents=True, exist_ok=True)
         job = self.conn.execute("SELECT * FROM jobs WHERE id=?", (run["job_id"],)).fetchone()
         task = self.conn.execute("SELECT * FROM tasks WHERE task_id=?", (run["task_id"],)).fetchone()
-        to = tasks.task_timeouts(task["task_toml"])
+        task_path, task_toml = tasks.resolve(self.conn, run["task_id"], run["task_version"])  # the run's pinned version
+        to = tasks.task_timeouts(task_toml)
         deadline = time.time() + to["build"] + to["agent"] + to["verifier"] + config.RUN_DEADLINE_SLACK_SEC
 
         cfg_path = run_dir / "harbor-config.json"
-        cfg_path.write_text(json.dumps(self._harbor_config(run, job, task["path"], task["environment"]), indent=2))
+        cfg_path.write_text(json.dumps(self._harbor_config(run, job, task_path, task["environment"]), indent=2))
         env = {**os.environ, "JUDGE_MODEL": config.JUDGE_MODEL}
         logf = open(run_dir / "harbor.log", "ab")
         try:

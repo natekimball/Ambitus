@@ -14,6 +14,12 @@
 <table><tr><th>Model</th>{{ head }}</tr>{% for x in d.by_model %}<tr><td>{{ x.model }}</td>{{ row_cells(x) }}</tr>{% endfor %}</table>
 <h3>By task</h3>
 <table><tr><th>Task</th>{{ head }}</tr>{% for x in d.by_task %}<tr><td><a href="/tasks/{{ x.task_id }}">{{ x.task_id }}</a></td>{{ row_cells(x) }}</tr>{% endfor %}</table>
+<h3>By task × model</h3>
+<p class="muted">One row per task and model, so models can be compared on the same task.</p>
+<table><tr><th>Task</th><th>Model</th>{{ head }}</tr>
+{% for task_id, group in d.by_task_model|groupby('task_id') %}{% for x in group %}<tr{% if loop.first %} style="border-top:2px solid #bbb"{% endif %}>
+{% if loop.first %}<td rowspan="{{ group|length }}" style="vertical-align:middle;font-weight:600"><a href="/tasks/{{ task_id }}">{{ task_id }}</a></td>{% endif %}
+<td>{{ x.model|replace('anthropic/','') }}</td>{{ row_cells(x) }}</tr>{% endfor %}{% endfor %}</table>
 <h3>By job (latest 50)</h3>
 <table><tr><th>Job</th><th>Model</th><th>Wall time</th>{{ head }}</tr>{% for x in d.by_job %}<tr><td><a href="/jobs/{{ x.job_id }}"><code>{{ x.job_id }}</code></a></td><td>{{ x.model }}</td><td>{{ x.wall_minutes or 0 }} min</td>{{ row_cells(x) }}</tr>{% endfor %}</table>
 {% endblock %}

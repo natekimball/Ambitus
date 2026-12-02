@@ -1,11 +1,12 @@
 {% extends "base.html" %}{% block body %}
 <h2>Environment: {{ environment }}</h2>
-<p class="muted">Headless Blender 4.5.7 sandbox. Each task is addressed by its ID; jobs reference task IDs.</p>
+<p class="muted">Headless Blender 4.5.7 sandbox. Each task is addressed by its ID; jobs use its latest version unless you pick an older one.</p>
 <form method="post" action="/jobs/new">
-<table><tr><th></th><th>Task ID</th><th>Name</th><th>Difficulty</th></tr>
+<table><tr><th></th><th>Task ID</th><th>Name</th><th>Difficulty</th><th>Version</th></tr>
 {% for t in tasks %}<tr><td><input type="checkbox" name="task_ids" value="{{ t.task_id }}" id="t-{{ t.task_id }}"></td>
 <td><label for="t-{{ t.task_id }}"><code>{{ t.task_id }}</code></label></td><td><a href="/tasks/{{ t.task_id }}">{{ t.description or t.name }}</a></td>
-<td>{{ t.difficulty }}</td></tr>{% endfor %}
+<td>{{ t.difficulty }}</td>
+<td>{% if t.versions|length > 1 %}<select name="version_{{ t.task_id }}">{% for v in t.versions|reverse %}<option value="{{ v }}">v{{ v }}{% if v == t.latest_version %} (latest){% endif %}</option>{% endfor %}</select>{% else %}v{{ t.latest_version }}{% endif %}</td></tr>{% endfor %}
 </table>
 <div class="card"><b>Create job</b><br><br>
 Model: <select name="model">{% for m in models %}<option value="{{ m }}">{{ m }}{% if m == 'oracle' %} (reference solution, no LLM agent){% endif %}</option>{% endfor %}</select>

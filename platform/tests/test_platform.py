@@ -423,10 +423,12 @@ def test_sandboxes_page_joins_daytona_to_runs(client, env, monkeypatch):
 def test_tasks_registered_by_id_and_refreshed(env):
     c = env.db.connect()
     row = c.execute("SELECT * FROM tasks WHERE task_id='t1'").fetchone()
-    assert row["instruction"] == "do it" and row["path"].endswith("/t1")
+    assert row["instruction"] == "do it" and row["path"].endswith("/t1/v1") and row["latest_version"] == 1
+    assert env.tasks.sync_from_source() == [("t1", 1, False)]   # idempotent re-registration
     (env.src / "instruction.md").write_text("do it differently")
-    assert env.tasks.sync_from_source() == ["t1"]  # idempotent re-registration
-    assert c.execute("SELECT instruction FROM tasks WHERE task_id='t1'").fetchone()[0] == "do it differently"
+    assert env.tasks.sync_from_source() == [("t1", 2, True)]    # content change -> new version
+    row = c.execute("SELECT * FROM tasks WHERE task_id='t1'").fetchone()
+    assert row["instruction"] == "do it differently" and row["path"].endswith("/t1/v2")
     assert c.execute("SELECT COUNT(*) FROM tasks").fetchone()[0] == 1
 
 
@@ -456,7 +458,9 @@ def test_migration_from_versioned_schema_keeps_jobs_and_runs(tmp_path, monkeypat
     assert c.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == n_jobs
     assert c.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == n_runs
     assert not c.execute("SELECT 1 FROM sqlite_master WHERE name='task_versions'").fetchone()
-    assert "task_version" not in [r[1] for r in c.execute("PRAGMA table_info(runs)")]
+    assert "task_version" in [r[1] for r in c.execute("PRAGMA table_info(runs)")]       # re-added as an int version
+    assert c.execute("SELECT 1 FROM sqlite_master WHERE name='task_releases'").fetchone()
+    assert {r[0] for r in c.execute("SELECT task_version FROM runs")} <= {1}
     assert "path" in [r[1] for r in c.execute("PRAGMA table_info(tasks)")]
     assert any(r["table"] == "tasks" and r["from"] == "task_id" for r in c.execute("PRAGMA foreign_key_list(runs)"))
 
@@ -497,7 +501,8 @@ def test_fk_migration_rebuilds_runs_and_keeps_rows(tmp_path, monkeypatch):
     old_schema = db.SCHEMA.replace("task_id          TEXT NOT NULL REFERENCES tasks(task_id),", "task_id          TEXT NOT NULL,")
     raw = sqlite3.connect(d / "platform.db")
     raw.executescript(old_schema)
-    raw.execute("INSERT INTO tasks VALUES ('t1','e','n','d','x','i','[task]','/p',0)")
+    raw.execute("INSERT INTO tasks(task_id, environment, name, description, difficulty, instruction, task_toml, path, updated_at) "
+                "VALUES ('t1','e','n','d','x','i','[task]','/p',0)")
     raw.execute("INSERT INTO jobs(id, created_by, agent, model, n_attempts, created_at) VALUES ('j1','me','oracle','oracle',2,0)")
     raw.execute("INSERT INTO runs(id, job_id, task_id, attempt, status, created_at) VALUES ('r1','j1','t1',1,'completed',0)")
     raw.execute("INSERT INTO runs(id, job_id, task_id, attempt, try_no, retry_of, status, manual, created_at) "
@@ -944,3 +949,120 @@ def test_daytona_runs_stream(env, monkeypatch):
     cfg = env.worker.Worker()._harbor_config({"id": "r", "task_id": "t1", "claim_token": "t" * 32},
                                              {"agent": "claude-code", "model": "m"}, "/p", "blender")
     assert cfg["environment"]["stream"] is True
+
+
+# ---------------- task versions ----------------
+
+def test_versions_created_only_on_content_change(env):
+    import os, time as _t
+    c = env.db.connect()
+    store = env.config.DATA_DIR / "tasks" / "t1"
+    assert env.tasks.versions(c, "t1") == [1] and sorted(p.name for p in store.iterdir()) == ["v1"]
+    assert env.tasks.sync_from_source() == [("t1", 1, False)]                  # unchanged: no new copy
+    f = env.src / "instruction.md"
+    st = f.stat(); os.utime(f, (st.st_atime, st.st_mtime + 100))               # touched, same content
+    assert env.tasks.sync_from_source() == [("t1", 1, False)]
+    assert sorted(p.name for p in store.iterdir()) == ["v1"]
+    f.write_text("do it better")
+    assert env.tasks.sync_from_source() == [("t1", 2, True)]
+    assert env.tasks.versions(c, "t1") == [1, 2]
+    assert (store / "v1" / "instruction.md").read_text() == "do it"            # v1 copy untouched
+    assert (store / "v2" / "instruction.md").read_text() == "do it better"
+    assert c.execute("SELECT latest_version FROM tasks WHERE task_id='t1'").fetchone()[0] == 2
+
+
+def test_jobs_default_to_latest_and_can_pin_older(env):
+    c = env.db.connect()
+    (env.src / "instruction.md").write_text("v2 text")
+    env.tasks.sync_from_source()
+    j_latest = env.db.create_job(c, created_by="me", agent="oracle", model="oracle", task_ids=["t1"], n_attempts=2)
+    assert {r["task_version"] for r in runs(c, j_latest)} == {2}
+    j_old = env.db.create_job(c, created_by="me", agent="oracle", model="oracle", task_ids=["t1"], n_attempts=1,
+                              task_versions={"t1": 1})
+    assert [r["task_version"] for r in runs(c, j_old)] == [1]
+    n_jobs = c.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+    with pytest.raises(ValueError):
+        env.db.create_job(c, created_by="me", agent="oracle", model="oracle", task_ids=["t1"], n_attempts=1,
+                          task_versions={"t1": 9})
+    assert c.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == n_jobs     # nothing created
+
+
+def test_retries_keep_task_version(env):
+    c = env.db.connect()
+    (env.src / "instruction.md").write_text("v2 text")
+    env.tasks.sync_from_source()
+    jid = env.db.create_job(c, created_by="me", agent="oracle", model="oracle", task_ids=["t1"], n_attempts=1,
+                            task_versions={"t1": 1})
+    run = env.db.claim_next(c, "w")
+    env.db.finish(c, run["id"], run["claim_token"], status="failed", failure_kind="infra")
+    with env.db.tx(c):
+        auto = env.db.enqueue_retry(c, run, delay_sec=0)
+    assert c.execute("SELECT task_version FROM runs WHERE id=?", (auto,)).fetchone()[0] == 1
+    r2 = env.db.claim_next(c, "w")
+    env.db.finish(c, r2["id"], r2["claim_token"], status="completed", reward=1.0)
+    manual = env.db.manual_retry(c, r2["id"])
+    assert c.execute("SELECT task_version FROM runs WHERE id=?", (manual,)).fetchone()[0] == 1
+
+
+@pytest.mark.asyncio
+async def test_worker_runs_the_pinned_version(env):
+    import json as _j
+    c = env.db.connect()
+    (env.src / "instruction.md").write_text("v2 text")
+    env.tasks.sync_from_source()
+    path1, toml1 = env.tasks.resolve(c, "t1", 1)
+    assert path1.endswith("/t1/v1") and "[task]" in toml1
+    assert env.tasks.resolve(c, "t1", 2)[0].endswith("/t1/v2")
+    env.db.create_job(c, created_by="me", agent="oracle", model="oracle", task_ids=["t1"], n_attempts=1,
+                      task_versions={"t1": 1})
+    w = env.worker.Worker()
+    run = env.db.claim_next(w.conn, w.id)
+    await w.execute(run)
+    cfg = _j.loads((env.config.RUNS_DIR / run["id"] / "harbor-config.json").read_text())
+    assert cfg["task"]["path"] == path1
+
+
+def test_web_task_versions(client, env):
+    cl, cfg = client
+    h = {"Authorization": "Bearer tok"}
+    c = env.db.connect()
+    (env.src / "instruction.md").write_text("v2 text")
+    env.tasks.sync_from_source()
+    j = cl.post("/jobs", json={"task_ids": ["t1"], "model": "oracle", "task_versions": {"t1": 1}}, headers=h)
+    assert j.status_code == 201 and j.json()["runs"][0]["task_version"] == 1
+    j2 = cl.post("/jobs", json={"task_ids": ["t1"], "model": "oracle"}, headers=h).json()
+    assert j2["runs"][0]["task_version"] == 2
+    assert cl.post("/jobs", json={"task_ids": ["t1"], "model": "oracle", "task_versions": {"t1": 7}}, headers=h).status_code == 400
+    cfg.DEV_LOGIN = True
+    cl.post("/auth/dev", data={"email": "a@ambitus.ai"})
+    page = cl.get("/environments/blender").text
+    assert 'name="version_t1"' in page                                         # t1 has 2 versions -> selector
+    r = cl.post("/jobs/new", data={"task_ids": "t1", "model": "oracle", "n_attempts": 1, "version_t1": "1"},
+                follow_redirects=False)
+    assert r.status_code == 303
+    new_job = r.headers["location"].rsplit("/", 1)[1]
+    assert [x["task_version"] for x in runs(c, new_job)] == [1]
+
+
+def test_environment_page_hides_selector_for_single_version(client, env):
+    cl, cfg = client
+    cfg.DEV_LOGIN = True
+    cl.post("/auth/dev", data={"email": "a@ambitus.ai"})
+    assert 'name="version_t1"' not in cl.get("/environments/blender").text
+
+
+def test_dashboard_task_model_table(client, env):
+    """One row per task x model; the task cell is merged across its models (rowspan)."""
+    cl, cfg = client
+    c = env.db.connect()
+    for model, agent, cost in (("oracle", "oracle", 0.0), ("m-a", "claude-code", 0.2), ("m-b", "claude-code", 0.1)):
+        jid = env.db.create_job(c, created_by="me", agent=agent, model=model, task_ids=["t1"], n_attempts=2)
+        c.execute("UPDATE runs SET status='completed', reward=1.0, started_at=0, finished_at=90, cost_usd=? WHERE job_id=?", (cost, jid))
+    rows = cl.get("/dashboard", headers={"Authorization": "Bearer tok"}).json()["by_task_model"]
+    assert [(r["task_id"], r["model"], r["runs"], r["total_cost_usd"]) for r in rows] == \
+        [("t1", "m-a", 2, 0.4), ("t1", "m-b", 2, 0.2), ("t1", "oracle", 2, 0.0)]
+    cfg.DEV_LOGIN = True
+    cl.post("/auth/dev", data={"email": "a@ambitus.ai"})
+    page = cl.get("/dashboard").text
+    section = page[page.index("By task × model"):page.index("By job")]
+    assert section.count('rowspan="3"') == 1 and section.count(">t1<") == 1

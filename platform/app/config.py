@@ -11,6 +11,7 @@ def _list(name: str, default: str = "") -> list[str]:
 DATA_DIR = Path(os.environ.get("DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
 DB_PATH = DATA_DIR / "platform.db"
 RUNS_DIR = DATA_DIR / "runs"      # one directory per run: Harbor's trial output lands here
+TASK_STORE = DATA_DIR / "tasks"   # task versions: tasks/<task_id>/v<n>/ (immutable copies)
 
 # Static task directories shipped with the app; registered (by directory name = task ID) at startup.
 TASKS_SOURCE_DIR = Path(os.environ.get("TASKS_SOURCE_DIR", Path(__file__).resolve().parent.parent / "tasks"))

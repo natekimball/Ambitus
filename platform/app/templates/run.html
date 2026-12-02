@@ -3,7 +3,7 @@
 {% block body %}
 <p><a href="/jobs/{{ r.job_id }}">← job {{ r.job_id }}</a></p>
 <h2>Run <code>{{ r.id }}</code> <span class="st {{ r.status }}">{{ r.status }}{% if r.failure_kind %}: {{ r.failure_kind }}{% endif %}</span></h2>
-<p class="muted">task <a href="/tasks/{{ r.task_id }}">{{ r.task_id }}</a> · attempt {{ r.attempt }} · try {{ r.try_no }}
+<p class="muted">task <a href="/tasks/{{ r.task_id }}">{{ r.task_id }}</a> v{{ r.task_version }} · attempt {{ r.attempt }} · try {{ r.try_no }}
  · started {{ r.started_at|ts }} · finished {{ r.finished_at|ts }} · duration {{ r|dur }} · worker {{ r.worker_id or '' }}</p>
 {% if related|length > 1 %}<p>Tries of this attempt: {% for x in related %}<a href="/runs/{{ x.id }}">#{{ x.try_no }} {{ x.status }}{% if x.failure_kind %}:{{ x.failure_kind }}{% endif %}</a>{% if not loop.last %} → {% endif %}{% endfor %}</p>{% endif %}
 {% if r.cancel_requested and r.status == 'running' %}<p class="muted" style="float:right">cancelling…</p>{% endif %}

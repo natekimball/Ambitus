@@ -24,8 +24,20 @@ CREATE TABLE IF NOT EXISTS tasks (
     name         TEXT, description TEXT, difficulty TEXT,
     instruction  TEXT,
     task_toml    TEXT,
-    path         TEXT NOT NULL,          -- the task directory Harbor runs
-    updated_at   REAL NOT NULL
+    path         TEXT NOT NULL,          -- latest version's directory (generated QA tasks: their bundle)
+    updated_at   REAL NOT NULL,
+    latest_version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS task_releases (            -- task versions v1, v2, … (immutable copies on disk)
+    task_id      TEXT NOT NULL,
+    version      INTEGER NOT NULL,
+    path         TEXT NOT NULL,
+    content_hash TEXT NOT NULL,          -- change detection only; versions are labelled by number
+    stat_key     TEXT NOT NULL,
+    instruction  TEXT,
+    task_toml    TEXT,
+    created_at   REAL NOT NULL,
+    PRIMARY KEY (task_id, version)
 );
 CREATE TABLE IF NOT EXISTS jobs (
     id                  TEXT PRIMARY KEY,
@@ -58,6 +70,7 @@ CREATE TABLE IF NOT EXISTS runs (
     id               TEXT PRIMARY KEY,
     job_id           TEXT NOT NULL REFERENCES jobs(id),
     task_id          TEXT NOT NULL REFERENCES tasks(task_id),
+    task_version     INTEGER NOT NULL DEFAULT 1,   -- the task version this run used
     attempt          INTEGER NOT NULL,   -- 1..n_attempts within the job
     try_no           INTEGER NOT NULL DEFAULT 1,   -- 1 = original, 2+ = retries of the same attempt
     retry_of         TEXT REFERENCES runs(id),
@@ -105,7 +118,11 @@ def init() -> None:
         conn.executescript(SCHEMA)
         if "manual" not in [r[1] for r in conn.execute("PRAGMA table_info(runs)")]:
             conn.execute("ALTER TABLE runs ADD COLUMN manual INTEGER NOT NULL DEFAULT 0")
+        if "latest_version" not in [r[1] for r in conn.execute("PRAGMA table_info(tasks)")]:
+            conn.execute("ALTER TABLE tasks ADD COLUMN latest_version INTEGER NOT NULL DEFAULT 1")
         run_cols = [r[1] for r in conn.execute("PRAGMA table_info(runs)")]
+        if "task_version" not in run_cols:
+            conn.execute("ALTER TABLE runs ADD COLUMN task_version INTEGER NOT NULL DEFAULT 1")
         for col, typ in (("cost_usd", "REAL"), ("input_tokens", "INTEGER"), ("output_tokens", "INTEGER")):
             if col not in run_cols:
                 conn.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
@@ -183,20 +200,27 @@ def new_id() -> str:
 # ---------- jobs ----------
 
 def create_job(conn, *, created_by: str, agent: str, model: str, task_ids: list[str], n_attempts: int,
-               kind: str = "rollout") -> str:
+               kind: str = "rollout", task_versions: dict | None = None) -> str:
     """One job row + tasks x attempts run rows, all in one transaction (never half-created)."""
     now = time.time()
     job_id = new_id()
     with tx(conn):
+        chosen = {}
         for t in task_ids:
-            if not conn.execute("SELECT 1 FROM tasks WHERE task_id=?", (t,)).fetchone():
+            row = conn.execute("SELECT latest_version, environment FROM tasks WHERE task_id=?", (t,)).fetchone()
+            if not row:
                 raise ValueError(f"unknown task id: {t}")
+            v = int((task_versions or {}).get(t) or row["latest_version"])   # default: latest version
+            if row["environment"] != "qa" and not conn.execute(
+                    "SELECT 1 FROM task_releases WHERE task_id=? AND version=?", (t, v)).fetchone():
+                raise ValueError(f"unknown version {v} of task {t}")
+            chosen[t] = v
         conn.execute("INSERT INTO jobs(id, created_by, agent, model, n_attempts, created_at, kind) VALUES (?,?,?,?,?,?,?)",
                      (job_id, created_by, agent, model, n_attempts, now, kind))
         for t in task_ids:
             for a in range(1, n_attempts + 1):
-                conn.execute("INSERT INTO runs(id, job_id, task_id, attempt, status, created_at) "
-                             "VALUES (?,?,?,?, 'queued', ?)", (new_id(), job_id, t, a, now))
+                conn.execute("INSERT INTO runs(id, job_id, task_id, task_version, attempt, status, created_at) "
+                             "VALUES (?,?,?,?,?, 'queued', ?)", (new_id(), job_id, t, chosen[t], a, now))
     return job_id
 
 
@@ -286,9 +310,9 @@ def expired_runs(conn) -> list[sqlite3.Row]:
 def enqueue_retry(conn, run: sqlite3.Row, *, delay_sec: float) -> str:
     """A retry is a NEW row linked to the original via retry_of, so the original failure stays on record."""
     rid = new_id()
-    conn.execute("INSERT INTO runs(id, job_id, task_id, attempt, try_no, retry_of, status, not_before, created_at) "
-                 "VALUES (?,?,?,?,?,?, 'queued', ?, ?)",
-                 (rid, run["job_id"], run["task_id"], run["attempt"], run["try_no"] + 1,
+    conn.execute("INSERT INTO runs(id, job_id, task_id, task_version, attempt, try_no, retry_of, status, not_before, created_at) "
+                 "VALUES (?,?,?,?,?,?,?, 'queued', ?, ?)",
+                 (rid, run["job_id"], run["task_id"], run["task_version"], run["attempt"], run["try_no"] + 1,
                   run["id"], time.time() + delay_sec, time.time()))
     return rid
 

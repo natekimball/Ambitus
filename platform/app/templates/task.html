@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block body %}
 <h2><code>{{ t.task_id }}</code> — {{ t.description }}</h2>
-<p class="muted">environment {{ t.environment }} · difficulty {{ t.difficulty }}</p>
+<p class="muted">environment {{ t.environment }} · difficulty {{ t.difficulty }} · latest version v{{ t.latest_version }}</p>
+{% if t.versions %}<p class="muted">Versions: {% for v in t.versions %}v{{ v.version }} <span>({{ v.created_at|ts }})</span>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 <h3>Instruction (given to the agent)</h3><pre>{{ t.instruction }}</pre>
 <h3>task.toml</h3><pre>{{ t.task_toml }}</pre>
 {% endblock %}

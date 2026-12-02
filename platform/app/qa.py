@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from . import config, db
+from . import tasks as tasks_mod
 
 SEVERITIES = ("high", "medium", "low")
 CATEGORIES = ("resources", "environment", "grader_behavior", "reference_solution", "reward_correctness",
@@ -364,8 +365,12 @@ def build_bundle(conn, qa_id: str, jobs: list[dict], task_id: str, context: str)
     traces = tmp / "environment" / "traces"
     by_id = {j["id"]: j for j in jobs}
     manifest = {"jobs": [{"job_id": j["id"], "agent": j["agent"], "model": j["model"]} for j in jobs], "tasks": {}}
-    task = conn.execute("SELECT * FROM tasks WHERE task_id=?", (task_id,)).fetchone()
-    tdir = Path(task["path"])
+    q0 = ",".join("?" * len(by_id))
+    used = sorted({r[0] for r in conn.execute(f"SELECT DISTINCT task_version FROM runs WHERE job_id IN ({q0}) AND task_id=?",
+                                                 [*by_id, task_id])})
+    # the task files of the version the runs used (the newest one if the selected runs span several versions)
+    tdir = Path(tasks_mod.resolve(conn, task_id, used[-1] if used else None)[0])
+    manifest["task_versions_in_runs"] = used
     for name in TASK_FILES:
         p = tdir / name
         for f in ([p] if p.is_file() else sorted(p.rglob("*")) if p.is_dir() else []):
@@ -377,7 +382,7 @@ def build_bundle(conn, qa_id: str, jobs: list[dict], task_id: str, context: str)
     for r in runs:
         rd = traces / task_id / "runs" / r["id"]
         rd.mkdir(parents=True, exist_ok=True)
-        meta = {k: r[k] for k in ("id", "attempt", "try_no", "retry_of", "status", "failure_kind", "error",
+        meta = {k: r[k] for k in ("id", "task_version", "attempt", "try_no", "retry_of", "status", "failure_kind", "error",
                                   "reward", "started_at", "finished_at")}
         meta["duration_sec"] = round(r["finished_at"] - r["started_at"], 1) if r["started_at"] and r["finished_at"] else None
         job = by_id[r["job_id"]]

@@ -153,7 +153,7 @@ Agent behavior is deliberately **out of scope**: we QA the task, not the model. 
 | Enforce the per-task timeout from task.toml on the platform side | ✅ | Platform deadline per run = the task's build + agent + verifier timeouts + slack; a Harbor that hangs past it is killed and retried as infra (§10) |
 | Simple duration/cost dashboard | ✅ | `/dashboard` (HTML, or JSON with a bearer token): totals, by model, by task, by job. Each run stores the agent's tokens and cost from Harbor's `result.json` when it finishes (existing runs backfilled at startup). Every try counts toward time and cost; mean reward is over completed runs; QA spend is shown separately. Excludes the LLM judge's calls (Harbor doesn't report them) |
 | Live log streaming from the sandbox while a run is in progress | ✅ | Harbor's built-in streaming (`environment.stream = true`): during the agent phase it re-downloads the agent's transcript over SSH every 2 s into the run's folder. The run page shows that live transcript plus the tail of the Harbor log, refreshing every 5 s; `GET /runs/{id}/transcript` returns the live transcript too. Needs the SSH client in the image |
-| "Snapshots" pinning a named set of task versions | Proposed, not built | A snapshot = a named, immutable set of tasks frozen as they are at creation (e.g. `blender-v1`): the platform copies each task's folder into the volume (identical contents stored once); jobs can be created from a snapshot, and the worker then runs Harbor on the frozen copies, so later task changes never affect them. The snapshot name is the version label; content checks are only used to avoid duplicate copies |
+| "Snapshots" pinning a named set of task versions | ✅ (versions) / ❌ (named sets) | Built as automatic task versions (`v1`, `v2`, … created when a task's contents change, each stored once); jobs default to the latest version and can pin older ones per task; runs record their version (§5). Not built: saving a named set of versions ("blender-v1") for reuse |
 
 ---
 
@@ -162,7 +162,7 @@ Agent behavior is deliberately **out of scope**: we QA the task, not the model. 
 | Spec term | Meaning | In this system |
 |---|---|---|
 | Environment | A sandbox image definition (Dockerfile + assets) | `blender` (headless Blender 4.5.7). Shared by all 6 tasks |
-| Task | Instruction + environment + grader (+ oracle solution) | A static directory `tasks/<task_id>/` shipped in the image + a row in `tasks` |
+| Task | Instruction + environment + grader (+ oracle solution) | A directory `tasks/<task_id>/` shipped in the image, stored as versions `v1`, `v2`, … + rows in `tasks` / `task_releases` |
 | Job | A batch: chosen tasks × N attempts with a model | A row in `jobs` |
 | Run / rollout | One attempt at one task | A row in `runs`, executed as one `harbor trial start` |
 | Try | A re-execution of the same attempt after an infra failure | A new `runs` row with `try_no+1`, linked by `retry_of` |
@@ -188,7 +188,7 @@ flowchart TB
       K <-->|claim, lease, results| DB
       W -->|read files| RS
       K -->|spawns, signals, kills| H
-      TD[static task dirs<br/>/srv/tasks/&lt;id&gt;/ in image]
+      TD[task versions<br/>data/tasks/&lt;id&gt;/vN]
       H -->|reads task| TD
       H -->|writes transcript,<br/>grades, deliverables| RS
     end
@@ -230,7 +230,7 @@ ASCII version (for a terminal or whiteboard):
 |---|---|---|
 | Config | `app/config.py` | Every setting from env vars. The same image runs locally and on Fly |
 | Database | `app/db.py` | Schema; atomic claim; fenced finish; cancel; retry enqueue; job summary |
-| Task hosting | `app/tasks.py` | Register the static task directories by ID; parse timeouts |
+| Task hosting | `app/tasks.py` | Register task directories by ID; create versions on content change; resolve a run's version; parse timeouts |
 | Sandbox cleanup | `app/sandbox.py` | Daytona calls (list/delete) filtered by **our label**, under hard timeouts |
 | Worker | `app/worker.py` | Claim loop, harbor subprocesses (live transcript streaming on), heartbeats, cancel, deadline, reaper, orphan sweep, failure classification, retries, per-run token/cost capture |
 | Task QA | `app/qa.py` | Per-task evidence bundles (transcripts → storyboards + screenshots, renders, grader output, task files), the QA procedure, flag validation, report and per-task views |
@@ -243,6 +243,7 @@ ASCII version (for a terminal or whiteboard):
 ```mermaid
 erDiagram
     tasks ||--o{ runs : "task_id"
+    tasks ||--o{ task_releases : "versions"
     jobs ||--o{ runs : contains
     runs ||--o| runs : "retry_of"
     qa_reports ||--o{ qa_task_runs : "one per task"
@@ -256,8 +257,14 @@ erDiagram
            text task_id PK
            text qa_job_id FK }
     tasks { text task_id PK "directory name, e.g. red-cube"
-            text path "task directory"
+            int latest_version
+            text path "latest version's directory"
             text instruction
+            text task_toml }
+    task_releases { text task_id PK
+            int version PK "1, 2, ..."
+            text path "data/tasks/id/vN"
+            text content_hash "change detection"
             text task_toml }
     jobs { text id PK
            text created_by
@@ -269,6 +276,7 @@ erDiagram
     runs { text id PK
            text job_id FK
            text task_id FK
+           int task_version "pinned version"
            int attempt "1..n"
            int try_no "1 = original"
            text retry_of FK
@@ -386,11 +394,13 @@ sequenceDiagram
 
 ## 5. Task hosting
 
-* Tasks are treated as **static**. They ship inside the image at `/srv/tasks/<task_id>/` (copied from `starter/tasks`).
-* **ID** = the task's directory name (`red-cube`), stable and human readable. At startup the app registers every task directory in the `tasks` table (metadata, instruction, task.toml, path). It's idempotent, so it runs on every boot.
-* Jobs reference tasks by ID: `POST /jobs {"task_ids": ["red-cube", ...]}`; each run stores its `task_id` (a **foreign key** to `tasks`, enforced by SQLite), and the worker points Harbor at that task's directory. Job creation also validates every ID up front and rolls back the whole job if one is unknown.
-* **If tasks needed to change** (not required here): add explicit, frozen releases, e.g. `red-cube@v1`, `red-cube@v2`, published deliberately and immutable once published. Runs would record the release they used so old results stay explainable. (An earlier iteration keyed versions by content hash; it was removed in favour of this simpler static model.)
-* Caveat for future changes: Harbor's Daytona auto-snapshot is keyed on the `environment/` folder only and a snapshot's CPU/memory are fixed when first built, so changing `memory_mb` in task.toml alone wouldn't take effect until the snapshot is rebuilt (§14). With static tasks this can't happen.
+* **ID** = the task's directory name (`red-cube`), stable and human readable. Task source directories ship in the image at `/srv/tasks/<task_id>/` (copied from `starter/tasks`).
+* **Versions are sequential (`v1`, `v2`, …) and created automatically.** At startup each source directory is compared with its latest stored version: first a cheap fingerprint (paths, sizes, mtimes); only if that differs, a content hash. If the contents changed, they're stored as the next version; touching files without changing them creates nothing. The hash is only for change detection: versions are labelled by number.
+* **Each version is stored once**, as an immutable copy at `data/tasks/<task_id>/v<n>/`, with a `task_releases` row (instruction, task.toml, path). `tasks.latest_version` points at the newest.
+* **Jobs default to the latest version**; an older one can be picked per task (job form: a version selector appears only for tasks with more than one version; API: `"task_versions": {"knife-board": 1}`). Every run records its `task_version` (retries keep it), and the worker runs Harbor on that version's copy, so results always say which task files produced them.
+* Jobs reference tasks by ID: each run's `task_id` is a **foreign key** to `tasks`; job creation validates every ID and version up front and rolls back the whole job if one is unknown.
+* **Task QA** reviews the task files of the version the runs used.
+* **Daytona images:** Harbor's auto-snapshot is keyed on the `environment/` folder's contents, so a version with a changed Dockerfile or assets automatically gets its own image. Caveat: a snapshot's CPU/memory are fixed when first built, so a version that changes only `memory_mb` in task.toml reuses the old image's resources until the snapshot is rebuilt (§14).
 
 ---
 
@@ -598,7 +608,7 @@ The spec's exact paths work (`POST /jobs`, `GET /jobs/{id}`, `GET /runs/{id}`, `
 |---|---|---|
 | GET | `/api/tasks?environment=blender` | List tasks |
 | GET | `/api/tasks/{task_id}` | Task detail (instruction, task.toml) |
-| POST | `/api/jobs` | `{"task_ids": [...], "model": "anthropic/claude-sonnet-5-5" \| "oracle", "n_attempts": 1-10}` → job with runs |
+| POST | `/api/jobs` | `{"task_ids": [...], "model": "anthropic/claude-sonnet-5-5" \| "oracle", "n_attempts": 1-10, "task_versions": {"knife-board": 1}}` → job with runs (`task_versions` optional; default latest) |
 | GET | `/api/jobs`, `/api/jobs/{id}` | Job + derived status + counts + per-run rows |
 | POST | `/api/jobs/{id}/cancel` | Idempotent cancel |
 | POST | `/qa` | Start Task QA across jobs: `{"job_ids": [...], "task_ids": [...], "context": "optional focus", "model": "..."}` → QA report (tasks must have all runs finished in those jobs) |
@@ -646,7 +656,7 @@ Durability comes for free, there's no extra infrastructure, and 2 s latency does
 Per-run cancel, retry, recovery and concurrency control. Harbor's job-level features (retries, resume) can't target individual runs or survive the machine disappearing.
 
 **Q: How are tasks hosted?**
-Static task directories shipped in the image, addressed by ID (directory name) and registered in the `tasks` table at startup; jobs reference task IDs. If tasks needed to evolve, I'd add explicit frozen releases (`red-cube@v1`) recorded on each run, rather than mutating tasks in place (§5).
+Task directories ship in the image and are addressed by ID (directory name). Versions `v1`, `v2`, … are created automatically when a task's contents change, each stored once as an immutable copy. Jobs default to the latest version and can pin older ones; every run records its version, so old results stay reproducible and explainable (§5).
 
 **Q: How do retries work? Is there a cap?**
 Only automatic retries are capped: infra failures get up to 2 automatic retries (30 s, 60 s backoff); task failures, timeouts and reward 0 are never auto-retried. Deploy interruptions are requeued without using the budget, with a loop guard of 6 automatic tries. Manual retries are never capped and each starts a fresh automatic budget. Every retry is a new row linked by `retry_of`, so the original failure record survives.
@@ -704,7 +714,7 @@ Identical for all tasks: `grade.py` (inside Blender) opens the agent's `.blend` 
 | 3. Cancel with 2 live sandboxes (knife-board × 2), agents 45 s in | `dd9d7120feee` | `cancelled` in 25 s; 0 sandboxes on Daytona; partial transcripts kept (prompt + 2 tool calls); 2nd cancel = no-op |
 | 4. dynamic-water oracle on Daytona | `be7d5391b5e0` | Blender SIGKILLed after 2 frames (exit 137) on 3 tries → task issue; exposed a classification bug (was `infra` + retried), fixed |
 | 4b. Same oracle with an 8 GB sandbox (Harbor direct, no snapshot) | `dw-oracle-8g-nosnap` | 250/250 frames, 6/6 programmatic checks pass; judge 1/3 visual → reward 0.625; agent phase took 54 of 60 min. Confirms memory was the cause |
-| Automated suite | `uv run pytest` | **65 tests, all passing:** claim races, fencing, every worker path with a fake harbor, reaper, retries/caps (incl. fresh budget per manual-retry chain), job cancel, timeout reclassification, task registration, schema migrations (incl. a real legacy DB), Task QA (eligibility, per-task bundles, screenshot extraction, storyboards, required images, end-to-end through the worker, page rendering), live transcript, dashboard, sandboxes page, auth, path traversal, spec paths |
+| Automated suite | `uv run pytest` | **71 tests, all passing:** claim races, fencing, every worker path with a fake harbor, reaper, retries/caps (incl. fresh budget per manual-retry chain), job cancel, timeout reclassification, task registration and versions, schema migrations (incl. a real legacy DB), Task QA (eligibility, per-task bundles, screenshot extraction, storyboards, required images, end-to-end through the worker, page rendering), live transcript, dashboard, sandboxes page, auth, path traversal, spec paths |
 
 ## 18. Demo script
 

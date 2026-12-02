@@ -14,7 +14,7 @@
  {% if s.status in ('queued','running') %}<form method="post" action="/jobs/{{ job.id }}/cancel" style="display:inline;float:right"><button class="danger">Cancel job</button></form>{% endif %}
 </div>
 <table><tr><th>Run</th><th>Task</th><th>Attempt</th><th>Try</th><th>Status</th><th>Reward</th><th>Duration</th><th>Error</th><th></th></tr>
-{% for r in runs %}<tr><td><a href="/runs/{{ r.id }}"><code>{{ r.id }}</code></a></td><td>{{ r.task_id }}</td><td>{{ r.attempt }}</td>
+{% for r in runs %}<tr><td><a href="/runs/{{ r.id }}"><code>{{ r.id }}</code></a></td><td>{{ r.task_id }} <span class="muted">v{{ r.task_version }}</span></td><td>{{ r.attempt }}</td>
 <td>{{ r.try_no }}{% if r.retry_of %} <span class="muted">↻ of <a href="/runs/{{ r.retry_of }}">{{ r.retry_of[:6] }}</a></span>{% endif %}</td>
 <td><span class="st {{ r.status }}">{{ r.status }}{% if r.failure_kind %}: {{ r.failure_kind }}{% endif %}</span>{% if r.cancel_requested and r.status=='running' %} <span class="muted">cancelling…</span>{% endif %}</td>
 <td>{{ '%.2f'|format(r.reward) if r.reward is not none else '' }}</td><td>{{ r|dur }}</td>

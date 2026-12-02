@@ -127,11 +127,11 @@ def logout(request: Request):
 # ---------------- shared query helpers ----------------
 
 def list_tasks(c, environment: str | None = None):
-    q = "SELECT task_id, environment, name, description, difficulty FROM tasks"
+    q = "SELECT task_id, environment, name, description, difficulty, latest_version FROM tasks"
     # generated QA tasks (environment "qa") are internal: never listed or offered for rollout jobs
     rows = c.execute(q + (" WHERE environment=?" if environment else " WHERE environment != 'qa'") + " ORDER BY task_id",
                      (environment,) if environment else ()).fetchall()
-    return [dict(r) for r in rows]
+    return [{**dict(r), "versions": tasks.versions(c, r["task_id"])} for r in rows]
 
 
 def get_job(c, job_id: str):
@@ -142,7 +142,7 @@ def get_job(c, job_id: str):
     return job, runs, db.job_summary(runs, bool(job["cancel_requested_at"]))
 
 
-RUN_FIELDS = ("id", "job_id", "task_id", "attempt", "try_no", "retry_of", "status", "failure_kind",
+RUN_FIELDS = ("id", "job_id", "task_id", "task_version", "attempt", "try_no", "retry_of", "status", "failure_kind",
               "error", "reward", "created_at", "started_at", "finished_at", "cancel_requested", "worker_id")
 
 
@@ -221,7 +221,8 @@ def transcript_for(r):
     return None, None
 
 
-def create_job_from(c, user: str, task_ids: list[str], model: str, n_attempts: int) -> str:
+def create_job_from(c, user: str, task_ids: list[str], model: str, n_attempts: int,
+                    task_versions: dict | None = None) -> str:
     if not task_ids:
         raise HTTPException(400, "choose at least one task")
     if not 1 <= n_attempts <= 10:
@@ -236,7 +237,8 @@ def create_job_from(c, user: str, task_ids: list[str], model: str, n_attempts: i
     else:
         raise HTTPException(400, f"unknown model {model}; choose one of {config.MODELS + ['oracle']}")
     try:
-        return db.create_job(c, created_by=user, agent=agent, model=model, task_ids=task_ids, n_attempts=n_attempts)
+        return db.create_job(c, created_by=user, agent=agent, model=model, task_ids=task_ids, n_attempts=n_attempts,
+                             task_versions=task_versions)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -247,6 +249,7 @@ class JobIn(BaseModel):
     task_ids: list[str]
     model: str = config.MODELS[0] if config.MODELS else "oracle"
     n_attempts: int = Field(1, ge=1, le=10)
+    task_versions: dict[str, int] = {}   # optional per task; default = latest version
 
 
 @app.get("/api/tasks")
@@ -259,12 +262,16 @@ def api_task(task_id: str, user=Depends(api_user), c=Depends(conn)):
     r = c.execute("SELECT * FROM tasks WHERE task_id=?", (task_id,)).fetchone()
     if not r:
         raise HTTPException(404, "task not found")
-    return {k: r[k] for k in ("task_id", "environment", "name", "description", "difficulty", "instruction", "task_toml")}
+    out = {k: r[k] for k in ("task_id", "environment", "name", "description", "difficulty", "instruction", "task_toml",
+                             "latest_version")}
+    out["versions"] = [dict(v) for v in c.execute(
+        "SELECT version, created_at FROM task_releases WHERE task_id=? ORDER BY version DESC", (task_id,))]
+    return out
 
 
 @app.post("/api/jobs", status_code=201)
 def api_create_job(body: JobIn, user=Depends(api_user), c=Depends(conn)):
-    job_id = create_job_from(c, user, body.task_ids, body.model, body.n_attempts)
+    job_id = create_job_from(c, user, body.task_ids, body.model, body.n_attempts, body.task_versions)
     return api_job(job_id, user, c)
 
 
@@ -384,7 +391,9 @@ def task_page(task_id: str, request: Request, user=Depends(ui_user), c=Depends(c
 @app.post("/jobs/new")
 async def ui_create_job(request: Request, user=Depends(ui_user), c=Depends(conn)):
     form = await request.form()
-    job_id = create_job_from(c, user, form.getlist("task_ids"), form.get("model", ""), int(form.get("n_attempts", 1)))
+    task_ids = form.getlist("task_ids")
+    versions = {t: int(form[f"version_{t}"]) for t in task_ids if form.get(f"version_{t}")}   # picker; default latest
+    job_id = create_job_from(c, user, task_ids, form.get("model", ""), int(form.get("n_attempts", 1)), versions)
     return RedirectResponse(f"/jobs/{job_id}", status_code=303)
 
 
@@ -534,6 +543,8 @@ def dashboard_data(c) -> dict:
                          "WHERE j.kind='rollout' GROUP BY j.model ORDER BY total_cost_usd DESC"),
         "by_task": rows(f"SELECT r.task_id AS task_id, {_AGG} FROM runs r JOIN jobs j ON j.id = r.job_id "
                         "WHERE j.kind='rollout' GROUP BY r.task_id ORDER BY r.task_id"),
+        "by_task_model": rows(f"SELECT r.task_id AS task_id, j.model AS model, {_AGG} FROM runs r JOIN jobs j ON j.id = r.job_id "
+                              "WHERE j.kind='rollout' GROUP BY r.task_id, j.model ORDER BY r.task_id, j.model"),
         "by_job": rows(f"SELECT j.id AS job_id, j.model AS model, j.created_at AS created_at, "
                        "ROUND((MAX(r.finished_at) - MIN(r.started_at)) / 60.0, 1) AS wall_minutes, "
                        f"{_AGG} FROM runs r JOIN jobs j ON j.id = r.job_id WHERE j.kind='rollout' "
