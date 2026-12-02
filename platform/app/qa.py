@@ -104,8 +104,8 @@ job**. This QA run covers this one task only. Jobs may use different agents/mode
   runs from before deliverables were saved won't have them).
 
 **Screenshots from the rollout.** Images the rollout agent looked at during its run (e.g. its own test renders) are
-saved as `agent/screenshots/step-<N>-<k>.png`; the transcript marks each one as `[image: agent/screenshots/...]` at
-the step where it was seen. Use them to see what the agent saw at that point.
+saved as `agent/screenshots/step-<N>-<k>.png`; `agent/trajectory.json` marks each one as
+`[image: agent/screenshots/...]` at the step where it was seen. Use them to see what the agent saw at that point.
 
 **Look at the renders.** Your Read tool can view images: open `deliverables/output.png` to see what was actually
 produced, e.g. to check a judge verdict, spot magenta (missing) textures, or see whether a criterion is even visible.
@@ -114,8 +114,8 @@ For videos, extract frames first, e.g. `ffmpeg -v error -ss 4 -i deliverables/ou
 `/qa/manifest.json` lists the selected jobs (agent, model) and this task's runs.
 
 ## Procedure: do every step for this task
-**Step 0, before any analysis:** for each run, read `agent/storyboard.md` (a step-by-step summary of what the agent
-did, with `SCREENSHOT` pointers to the images it looked at), then **open every image listed in
+**Step 0, before any analysis:** for each run, read `run.json` and `agent/trajectory.json` (the full transcript;
+`[image: agent/screenshots/...]` marks where the agent looked at an image), then **open every image listed in
 `/qa/manifest.json` → `required_images`** (paths relative to `/qa`) with the Read tool (`images_note` says whether that's all of them). These
 show what the policy saw while working and what the grader judged; later steps depend on them.
 
@@ -255,55 +255,6 @@ def _copy_trajectory(src: Path, run_dir: Path) -> None:
     dst = run_dir / "agent" / "trajectory.json"
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_text(_redact(json.dumps(traj, indent=1)))
-    (run_dir / "agent" / "storyboard.md").write_text(_redact(_storyboard(traj)))
-
-
-def _short(text, n: int) -> str:
-    text = " ".join(str(text or "").split())
-    return text if len(text) <= n else text[: n - 1] + "…"
-
-
-_IMG_POINTER = re.compile(r"\[image: (agent/screenshots/[^\]]+)\]")
-
-
-def _next_action(steps: list, i: int) -> str:
-    """What the agent did right after seeing a screenshot: its next message, or else its next command."""
-    nxt = next((s for s in steps[i + 1:] if s.get("source") == "agent"), None)
-    if not nxt:
-        return ""
-    if nxt.get("message"):
-        return f' → agent then said: "{_short(nxt["message"], 200)}"'
-    tc = (nxt.get("tool_calls") or [{}])[0]
-    args = tc.get("arguments") or {}
-    return f' → agent then ran {tc.get("function_name", "?")}: {_short(args.get("command") or args.get("file_path") or "", 160)}'
-
-
-def _storyboard(traj: dict) -> str:
-    """A compact, step-ordered text view of a rollout for the QA agent: what the agent said, what it ran, a
-    one-line result, and pointers to the screenshots it looked at, each with what the agent said right after."""
-    steps = traj.get("steps") or []
-    lines = ["# Storyboard", "", "One entry per step. `SCREENSHOT` lines point to images the agent looked at during the run;",
-             "open them with the Read tool. Full detail: agent/trajectory.json.", ""]
-    for i, st in enumerate(steps):
-        who = st.get("source", "?")
-        lines.append(f"## Step {st.get('step_id', i + 1)} ({who})")
-        if st.get("message"):
-            lines.append(f"- says: {_short(st['message'], 600 if who == 'user' else 400)}")
-        for tc in st.get("tool_calls") or []:
-            args = tc.get("arguments") or {}
-            what = args.get("command") or args.get("file_path") or json.dumps(args)
-            lines.append(f"- runs {tc.get('function_name')}: {_short(what, 300)}")
-        for res in (st.get("observation") or {}).get("results") or []:
-            content = res.get("content")
-            text = content if isinstance(content, str) else json.dumps(content)
-            shots = _IMG_POINTER.findall(text)
-            for shot in shots:
-                lines.append(f"- SCREENSHOT {shot}{_next_action(steps, i)}")
-            rest = _IMG_POINTER.sub("", text)
-            if rest.strip() and not shots:
-                lines.append(f"- result: {_short(rest, 200)}")
-        lines.append("")
-    return "\n".join(lines)
 
 
 MAX_REQUIRED_IMAGES = 30
@@ -407,13 +358,6 @@ def build_bundle(conn, qa_id: str, jobs: list[dict], task_id: str, context: str)
         if deliv.is_dir():
             for f in sorted(deliv.rglob("*")):
                 _copy(f, rd / "deliverables" / f.relative_to(deliv))
-        sb = rd / "agent" / "storyboard.md"
-        finals = sorted(p.relative_to(rd) for p in (rd / "deliverables").glob("*")) if (rd / "deliverables").is_dir() else []
-        if sb.exists():
-            sb.write_text(sb.read_text() + "\n## Final deliverables (what the grader saw)\n" +
-                          ("\n".join(f"- {p}" for p in finals) or "- none saved") +
-                          f"\n\nReward: {r['reward']} · status: {r['status']}"
-                          + (f" ({r['failure_kind']}: {_short(r['error'], 200)})" if r['failure_kind'] else "") + "\n")
     manifest["required_images"], manifest["images_note"] = _required_images(traces / task_id)
     (traces / "manifest.json").write_text(json.dumps(manifest, indent=2))
     (tmp / "environment" / "Dockerfile").write_text(QA_DOCKERFILE)

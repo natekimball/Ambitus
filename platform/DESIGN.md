@@ -80,7 +80,7 @@ Observations worth raising: the same output can score differently between runs, 
 %%{init: {"flowchart": {"wrappingWidth": 300}}}%%
 flowchart LR
     IN["<b>Inputs</b><br/>finished jobs<br/>(oracle + models)<br/>tasks to QA<br/>optional focus"]
-    B["<b>Evidence bundle</b><br/>one per task<br/>every rollout: storyboard,<br/>screenshots, render,<br/>grader report, reward<br/>task files: instruction,<br/>rubric, checks.py"]
+    B["<b>Evidence bundle</b><br/>one per task<br/>every rollout: transcript,<br/>screenshots, render,<br/>grader report, reward<br/>task files: instruction,<br/>rubric, checks.py"]
     A["<b>QA agent</b><br/>one per task, in parallel<br/>Claude Code in a sandbox<br/>1 view all images<br/>2 review the rollouts<br/>3 review rubric vs<br/>instruction"]
     OUT["<b>Flags</b><br/>severity, category,<br/>issue, evidence, fix<br/>on the QA report,<br/>job page and /qa"]
     IN --> B --> A --> OUT
@@ -98,7 +98,7 @@ flowchart LR
 | Input | Where it comes from | Why |
 |---|---|---|
 | `run.json` per rollout | DB: job, agent, model, status, failure kind, error, reward, duration, attempt/try/retry_of | What happened, and whose run it was (oracle vs model) |
-| `agent/trajectory.json` (or oracle/claude-code log) | Harbor trial dir | What the agent actually did |
+| `agent/trajectory.json` (or oracle/claude-code log) | Harbor trial dir; images the agent viewed are extracted to `agent/screenshots/` and replaced by `[image: …]` pointers (base64 removed) | What the agent did, and what it saw at each step |
 | `verifier/report.json`, `grade.log`, `judge.log` | Harbor trial dir | Every criterion's verdict and the judge's reasoning |
 | `result.json` (trimmed), `harbor.log.txt` | Harbor trial dir / DB | Exceptions, timings, kills |
 | `deliverables/output.png` / `.mp4` | `/app` downloaded from the sandbox | What the grader saw; the agent views images and extracts video frames with ffmpeg |
@@ -233,7 +233,7 @@ ASCII version (for a terminal or whiteboard):
 | Task hosting | `app/tasks.py` | Register task directories by ID; create versions on content change; resolve a run's version; parse timeouts |
 | Sandbox cleanup | `app/sandbox.py` | Daytona calls (list/delete) filtered by **our label**, under hard timeouts |
 | Worker | `app/worker.py` | Claim loop, harbor subprocesses (live transcript streaming on), heartbeats, cancel, deadline, reaper, orphan sweep, failure classification, retries, per-run token/cost capture |
-| Task QA | `app/qa.py` | Per-task evidence bundles (transcripts → storyboards + screenshots, renders, grader output, task files), the QA procedure, flag validation, report and per-task views |
+| Task QA | `app/qa.py` | Per-task evidence bundles (transcripts with screenshots extracted to image files, renders, grader output, task files), the QA procedure, flag validation, report and per-task views |
 | Web/API | `app/web.py`, `app/templates/` | Google OAuth, UI pages (environment, jobs, runs with live transcript, QA, sandboxes, dashboard), JSON API, artifact/transcript serving |
 
 ---
@@ -680,7 +680,7 @@ See §14b: OOM (kernel log), CPU starvation (steal time and PSI from `/proc`), t
 Yes. Harbor's streaming re-downloads the agent's transcript from the sandbox every 2 s over SSH; the run page shows it plus the Harbor log, refreshing every 5 s (§P3).
 
 **Q: How does Task QA work?**
-Pick finished jobs (e.g. an oracle job plus model jobs) and tasks. Each task gets its own QA run: a generated Harbor task whose sandbox holds every rollout of that task (storyboards, the screenshots the agents saw, renders, grader reports, rewards) plus the task's own files. A Claude Code agent views all the images, reviews the rollouts and the rubric against the instruction (11 checks), and returns flags with evidence and a fix (§P2.4).
+Pick finished jobs (e.g. an oracle job plus model jobs) and tasks. Each task gets its own QA run: a generated Harbor task whose sandbox holds every rollout of that task (transcripts with pointers to the screenshots the agents saw, renders, grader reports, rewards) plus the task's own files. A Claude Code agent views all the images, reviews the rollouts and the rubric against the instruction (11 checks), and returns flags with evidence and a fix (§P2.4).
 
 **Q: How would you scale to 10,000 concurrent rollouts?**
 Postgres + `SKIP LOCKED`, S3 for artifacts and bundles, stateless autoscaled workers, per-model/per-user rate limiting, pre-warmed snapshots, and Daytona quota management (§13).
@@ -714,7 +714,7 @@ Identical for all tasks: `grade.py` (inside Blender) opens the agent's `.blend` 
 | 3. Cancel with 2 live sandboxes (knife-board × 2), agents 45 s in | `dd9d7120feee` | `cancelled` in 25 s; 0 sandboxes on Daytona; partial transcripts kept (prompt + 2 tool calls); 2nd cancel = no-op |
 | 4. dynamic-water oracle on Daytona | `be7d5391b5e0` | Blender SIGKILLed after 2 frames (exit 137) on 3 tries → task issue; exposed a classification bug (was `infra` + retried), fixed |
 | 4b. Same oracle with an 8 GB sandbox (Harbor direct, no snapshot) | `dw-oracle-8g-nosnap` | 250/250 frames, 6/6 programmatic checks pass; judge 1/3 visual → reward 0.625; agent phase took 54 of 60 min. Confirms memory was the cause |
-| Automated suite | `uv run pytest` | **71 tests, all passing:** claim races, fencing, every worker path with a fake harbor, reaper, retries/caps (incl. fresh budget per manual-retry chain), job cancel, timeout reclassification, task registration and versions, schema migrations (incl. a real legacy DB), Task QA (eligibility, per-task bundles, screenshot extraction, storyboards, required images, end-to-end through the worker, page rendering), live transcript, dashboard, sandboxes page, auth, path traversal, spec paths |
+| Automated suite | `uv run pytest` | **72 tests, all passing:** claim races, fencing, every worker path with a fake harbor, reaper, retries/caps (incl. fresh budget per manual-retry chain), job cancel, timeout reclassification, task registration and versions, schema migrations (incl. a real legacy DB), Task QA (eligibility, per-task bundles, screenshot extraction, required images, end-to-end through the worker, page rendering), live transcript, dashboard, sandboxes page, auth, path traversal, spec paths |
 
 ## 18. Demo script
 

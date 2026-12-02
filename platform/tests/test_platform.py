@@ -832,8 +832,8 @@ def test_bundle_extracts_trajectory_screenshots(env):
     assert b64 not in (rd / "agent" / "claude-code.txt").read_text()
 
 
-def test_storyboard_and_required_images(env):
-    """Storyboard lists steps and screenshots in order; manifest lists every image the QA agent must view first."""
+def test_trajectory_pointers_and_required_images(env):
+    """The cleaned transcript points to screenshots in place; manifest lists every image the QA agent must view first."""
     import base64, json as _j
     from pathlib import Path
     from app import qa
@@ -855,10 +855,9 @@ def test_storyboard_and_required_images(env):
     root = qa.build_bundle(c, "qa7", [job], "t1", "")
     traces = root / "environment" / "traces"
     rid = runs(c, jid)[0]["id"]
-    sb = (traces / "t1" / "runs" / rid / "agent" / "storyboard.md").read_text()
-    assert "## Step 2 (agent)" in sb and "runs Bash: blender -b --python s.py" in sb and "result: Saved output.png" in sb
-    assert 'SCREENSHOT agent/screenshots/step-3-1.png → agent then said: "The cube is too dark, adding a light."' in sb
-    assert "Final deliverables" in sb and "deliverables/output.png" in sb and "Reward: 1.0" in sb
+    traj = (traces / "t1" / "runs" / rid / "agent" / "trajectory.json").read_text()
+    assert "[image: agent/screenshots/step-3-1.png]" in traj and "The cube is too dark, adding a light." in traj
+    assert not (traces / "t1" / "runs" / rid / "agent" / "storyboard.md").exists()
     man = _j.loads((traces / "manifest.json").read_text())
     assert len(man["required_images"]) == 4 and "all 2 screenshots and 2 final renders" == man["images_note"]
     assert all((traces / p).exists() for p in man["required_images"])          # paths are relative to /qa
