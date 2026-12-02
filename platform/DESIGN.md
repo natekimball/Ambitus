@@ -437,15 +437,16 @@ Measured in production: the worker noticed the flag in about 1 s; runs were `can
 
 ## 9. Failure classification and retries
 
-**How we know:** when a rollout fails, Harbor writes the name of the exception that stopped it into `result.json` (`exception_info.exception_type`, e.g. `SandboxBuildFailedError`). `classify()` in `app/worker.py` looks that name up in three lists. A few failures we detect ourselves because Harbor never got to write anything (worker lost, Harbor crashed, Harbor hung). The test behind each category: *"if I rerun this exact rollout, does the outcome tell me anything new?"*
+**How we know:** when a rollout fails, Harbor writes the name of the exception that stopped it into `result.json` (`exception_info.exception_type`, e.g. `SandboxBuildFailedError`). `classify()` in `app/worker.py` maps that name to a kind (the full lists of exception names are there). A few failures we detect ourselves because Harbor never got to write anything (worker lost, Harbor crashed, Harbor hung). The test behind each category: *"if I rerun this exact rollout, does the outcome tell me anything new?"*
 
-| Kind | Meaning | Errors (how we detect them) | Retried? |
+| Kind | Meaning | Examples | Retried? |
 |---|---|---|---|
-| **task** | The task itself is broken or under-provisioned: it fails the same way every time until someone fixes the task | `SandboxBuildFailedError` (the task's Docker image won't build) · `RewardFileNotFoundError` / `RewardFileEmptyError` (the grader produced no reward) · `AddTestsDirError` · `MemoryLimitExceededError`, `SandboxLikelyOutOfMemoryError`, or **exit code 137** in the message (killed for memory) · `VerifierTimeoutError` (grader too slow for its own limit) · `ImageMirrorError` | **No**, fix the task |
-| **infra** (transient) | Our / Harbor's / Daytona's / the API's machinery failed; likely to work next time | Detected by us: worker lost (lease expired), worker shut down (deploy), Harbor exited **without `result.json`** (crash), Harbor hung past the platform deadline. From Harbor: `EnvironmentStartTimeoutError`, `AgentSetupTimeoutError`, `SandboxTransportError`, API overloaded / rate-limited / 5xx / connection errors. **Any unrecognised exception** | **Yes, automatically**: 2 per chain, 30 s then 60 s backoff (deploy interruptions don't use the budget) |
-| **infra** (configuration) | Our setup is wrong; retrying fails identically until a human fixes it | `ApiKeyRejectedError` · `MissingModelCredentialError` · `ModelNotFoundError` · `AgentAuthenticationError` · `ApiUsageLimitError` (quota) · `MissingExtraError` | **No**, fix the config |
-| **timeout** | The **agent** ran out of time: a result about the model | `AgentTimeoutError`. Harbor still grades what the agent left; that grade is recorded and counts in the mean (0 if none) | No |
-| *(not a failure)* | Finished and graded | reward 0.0–1.0 | No |
+| **task** | The task itself is broken or under-provisioned; it fails the same way until the task is fixed | image won't build · grader writes no reward · killed for memory (exit 137) | No: fix the task |
+| **infra** | Our / Harbor's / Daytona's / the API's machinery failed, not the task | worker lost · Harbor crashed · sandbox didn't start · API overloaded | **Yes**, automatically (2 per chain, 30 s / 60 s backoff); except **configuration** errors (bad API key, unknown model, quota), which fail fast because a retry fails identically |
+| **timeout** | The agent ran out of time: a result about the model | agent exceeded `agent.timeout_sec` | No: graded on what it left (0 if nothing) |
+| *(not a failure)* | Finished and graded | any reward 0.0–1.0 | No |
+
+**Why configuration errors aren't "task":** both skip retries, but the kind says *who fixes it*. A bad API key is our setup, not the task; labelling it `task` would make every task look broken after one expired key.
 
 **Caveats:** the lists are a judgment (Harbor doesn't label errors retryable). Unknown errors default to retryable infra because transient is more likely and the cap bounds the cost of being wrong. Some errors are ambiguous: `NonZeroAgentExitCodeError` is `task` only with exit 137, otherwise retryable infra; a sandbox that silently hangs mid-agent-phase looks like `AgentTimeoutError` (liveness probe not built, §14). The rules improve with evidence: the exit-137 rule came from a real production failure being retried pointlessly.
 
