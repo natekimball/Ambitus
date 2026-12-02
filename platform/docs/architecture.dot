@@ -1,0 +1,43 @@
+// Architecture diagram for slides (16:9). Render: dot -Tpng -Gdpi=150 docs/architecture.dot -o arch.png
+digraph arch {
+  graph [rankdir=LR, size="16,9!", ratio=fill, fontname="Helvetica", fontsize=20, nodesep=0.45, ranksep=0.9,
+         splines=spline, pad=0.35, bgcolor=white];
+  node  [shape=box, style="rounded,filled", fillcolor=white, color="#444444", fontname="Helvetica", fontsize=17, margin="0.18,0.10"];
+  edge  [fontname="Helvetica", fontsize=13, color="#555555", fontcolor="#333333", arrowsize=0.8];
+
+  subgraph cluster_clients { label="Clients"; style="rounded,dashed"; color="#999999"; fontsize=18;
+    U [label="Browser\nGoogle login"];
+    S [label="Script / curl\nBearer token"];
+  }
+
+  subgraph cluster_fly { label="Fly machine: orchestration only"; style="rounded,filled"; fillcolor="#fbf1fb"; color="#d58bd5"; fontsize=19;
+    W [label="web process\nFastAPI: UI + JSON API"];
+    K [label="worker process\nclaim · heartbeat · reap"];
+    H [label="harbor trial start\none subprocess per run\n~400 MB each"];
+    subgraph cluster_vol { label="Volume /data"; style="rounded,filled"; fillcolor="#eefbfa"; color="#69c7c0"; fontsize=17;
+      DB [label="SQLite (WAL)\nplatform.db", shape=cylinder];
+      TS [label="task versions\ntasks/<id>/vN/"];
+      RS [label="run artifacts\nruns/<run_id>/"];
+    }
+  }
+
+  subgraph cluster_day { label="Daytona sandbox: one per run\n(all the heavy compute)"; style="rounded,filled"; fillcolor="#fff4e8"; color="#f0ad5e"; fontsize=19;
+    AG [label="Claude Code CLI\nagent's tool calls"];
+    BL [label="Blender 4.5.7\nblender -b --python"];
+    GR [label="tests/test.sh\ngrade.py + judge.py"];
+  }
+  A [label="Anthropic API"];
+
+  U -> W [label="HTTPS"];
+  S -> W [label="HTTPS"];
+  W -> DB [label="read / write", dir=both];
+  K -> DB [label="claim, lease, results", dir=both];
+  W -> RS [label="read files"];
+  K -> H  [label="spawns, signals, kills"];
+  H -> TS [label="reads task"];
+  H -> RS [label="writes transcript,\ngrades, deliverables"];
+  H -> AG [label="Daytona API: create, upload,\nexec, download, delete", lhead=cluster_day];
+  AG -> BL;
+  AG -> A [label="model calls"];
+  GR -> A [label="LLM judge"];
+}

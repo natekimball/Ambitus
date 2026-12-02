@@ -285,7 +285,7 @@ erDiagram
 stateDiagram-v2
     [*] --> queued: job created (tasks × attempts rows, one transaction)
     queued --> running: worker claim (atomic UPDATE, new claim_token + lease)
-    queued --> cancelled: cancel (same transaction; never starts)
+    queued --> cancelled: cancel (same transaction, so it's never claimed or started)
     running --> completed: harbor result has a reward (even 0)
     running --> failed: infra | task | timeout
     running --> cancelled: cancel seen within ~2s → stop harbor, delete sandbox
