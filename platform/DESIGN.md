@@ -283,13 +283,13 @@ erDiagram
 
 ```mermaid
 stateDiagram-v2
-    [*] --> queued: job created<br/>(tasks × attempts rows,<br/>one transaction)
-    queued --> running: worker claim<br/>(atomic UPDATE,<br/>new claim_token + lease)
-    queued --> cancelled: cancel<br/>(same transaction,<br/>never claimed or started)
-    running --> completed: harbor result<br/>has a reward (even 0)
-    running --> failed: infra | task | timeout
-    running --> cancelled: cancel seen within ~2 s<br/>→ stop harbor,<br/>delete sandbox
-    failed --> queued: infra & retries left<br/>→ NEW row (try_no+1,<br/>retry_of, backoff)
+    [*] --> queued: job created<br/>(row per task × attempt)
+    queued --> running: claimed<br/>(token + lease)
+    queued --> cancelled: cancel<br/>(never starts)
+    running --> completed: graded<br/>(any reward)
+    running --> failed: infra / task / timeout
+    running --> cancelled: cancel<br/>(stop + delete sandbox)
+    failed --> queued: infra retry<br/>(new linked row)
     completed --> [*]
     failed --> [*]
     cancelled --> [*]
