@@ -288,7 +288,7 @@ stateDiagram-v2
     queued --> cancelled: cancel<br/>(never starts)
     running --> completed: graded<br/>(any reward)
     running --> failed: infra / task / timeout
-    running --> cancelled: cancel<br/>(stop + delete sandbox)
+    running --> cancelled: cancel<br/>(stop + delete)
     failed --> queued: infra retry<br/>(new linked row)
     completed --> [*]
     failed --> [*]
