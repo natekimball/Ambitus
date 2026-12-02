@@ -1,0 +1,9 @@
+# Magnetic knife board with textured knives
+
+You are working in a headless Linux container with **Blender 4.5.7** installed (`blender` on PATH). There is no GUI: do your work by writing Python scripts that use `bpy` and running them with `blender -b --python your_script.py`. Input files referenced below are in `/app/starting_assets/`. Save all deliverables directly into `/app` (the working directory) using exactly the file names requested.
+
+## Task
+
+You are provided with the following wood textures (Brown_Wood_Diffuse.jpg, Wood_Displace.jpg, Wood_imperfection.jpg, Wood_Normal.jpg, Wood_Roughness.jpg). First, model all required objects: a knife stand named magnetic_board, which should have a metal foundation and a slanted wooden base that will hold the knives — carving_knife, bread_knife, chef_knife, and paring_knife (each named accordingly), and a honing_steel. After modeling, unwrap all objects and pack their UVs into a single tile. Then apply materials to all objects: use the provided wood textures for the wooden base of the magnetic board, all knife handles, and the handle of the honing steel. Create an aluminum texture with a brushed effect, and apply it to the metal foundation of the magnetic board, all knife blades, and the rod of the honing steel. After that, place all knives on the board facing down, with the first knife at the highest point of the wooden base of the magnetic board, each positioned lower than the previous one. Arrange them from right to left, beginning with the carving knife and ending with the paring knife. Place the honing steel on the front part of the metal foundation of the magnetic board.
+Also create a Sun light to highlight the model, add a camera slightly above the magnetic board so that the whole object is visible, render the result, and save it as output.png. Once completed, save your Blender project as knives.blend.
+

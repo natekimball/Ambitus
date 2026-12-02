@@ -1,0 +1,11 @@
+.git
+*.env
+.env*
+starter-src.tar
+scratch/
+starter/jobs/
+platform/.venv/
+platform/data/
+platform/data-*.log
+platform/tasks
+**/__pycache__

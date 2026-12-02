@@ -1,0 +1,14 @@
+# secrets
+*.env
+.env*
+!.env.example
+# local artifacts
+starter-src.tar
+scratch/
+starter/jobs/
+platform/data/
+platform/data-*.log
+platform/.venv/
+__pycache__/
+.DS_Store
+platform/DESIGN.html

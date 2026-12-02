@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Fake `harbor trial start -c cfg.json` for tests. Behaviour comes from FAKE_HARBOR_MODE:
+  ok           -> result.json with reward FAKE_REWARD (default 1.0)
+  exc:<Type>   -> result.json with exception_info of that type
+  crash        -> exit 1 without result.json
+  hang         -> sleep forever (until killed)
+FAKE_HARBOR_SLEEP: seconds to sleep before finishing (default 0)."""
+import json, os, signal, sys, time
+cfg = json.load(open(sys.argv[sys.argv.index("-c") + 1]))
+trial = os.path.join(cfg["trials_dir"], cfg["trial_name"])
+mode = os.environ.get("FAKE_HARBOR_MODE", "ok")
+os.makedirs(os.path.join(trial, "agent"), exist_ok=True)
+open(os.path.join(trial, "agent", "oracle.txt"), "w").write("partial transcript\n")
+def interrupted(*_):
+    json.dump({"exception_info": {"exception_type": "CancelledError", "exception_message": "interrupted",
+               "exception_traceback": ""}}, open(os.path.join(trial, "result.json"), "w"))
+    sys.exit(130)
+signal.signal(signal.SIGINT, interrupted)
+if mode == "hang":
+    while True: time.sleep(1)
+time.sleep(float(os.environ.get("FAKE_HARBOR_SLEEP", "0")))
+if mode == "crash":
+    print("boom", file=sys.stderr); sys.exit(1)
+res = {"verifier_result": {"rewards": {"reward": float(os.environ.get("FAKE_REWARD", "1.0"))}}, "exception_info": None}
+if mode.startswith("exc:"):
+    etype, _, emsg = mode[4:].partition("|")
+    res["exception_info"] = {"exception_type": etype, "exception_message": emsg or "simulated", "exception_traceback": "tb"}
+    tr = os.environ.get("FAKE_TIMEOUT_REWARD")
+    res["verifier_result"] = {"rewards": {"reward": float(tr)}} if tr else None
+if os.environ.get("FAKE_FLAGS_JSON") is not None:  # simulate a QA agent writing /app/flags.json (downloaded as a deliverable)
+    d = os.path.join(trial, "artifacts", "deliverables")
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, "flags.json"), "w").write(os.environ["FAKE_FLAGS_JSON"])
+json.dump(res, open(os.path.join(trial, "result.json"), "w"))

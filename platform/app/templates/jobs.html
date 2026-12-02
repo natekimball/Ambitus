@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}
+<h2>Jobs</h2>
+<form method="get" action="/qa/new">
+<p class="muted">Tick one or more finished jobs (e.g. an <b>oracle</b> job plus model jobs) to QA their tasks together: comparing known-good and model rollouts checks both the rewards and the environment.
+<button>QA selected jobs</button></p>
+<table><tr><th></th><th>Job</th><th>Created</th><th>By</th><th>Model</th><th>Status</th><th>Runs</th><th>Mean reward</th></tr>
+{% for j, s in rows %}<tr><td>{% if s.status in ('completed','cancelled') %}<input type="checkbox" name="job_ids" value="{{ j.id }}">{% endif %}</td><td><a href="/jobs/{{ j.id }}"><code>{{ j.id }}</code></a></td><td>{{ j.created_at|ts }}</td><td>{{ j.created_by }}</td>
+<td>{{ j.model }}</td><td><span class="st {{ s.status }}">{{ s.status }}</span></td><td>{{ s.n_attempts_total }}</td><td>{{ s.mean_reward if s.mean_reward is not none else '' }}</td></tr>
+{% else %}<tr><td colspan="8">No jobs yet.</td></tr>{% endfor %}</table>
+</form>
+{% endblock %}

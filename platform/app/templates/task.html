@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block body %}
+<h2><code>{{ t.task_id }}</code> — {{ t.description }}</h2>
+<p class="muted">environment {{ t.environment }} · difficulty {{ t.difficulty }}</p>
+<h3>Instruction (given to the agent)</h3><pre>{{ t.instruction }}</pre>
+<h3>task.toml</h3><pre>{{ t.task_toml }}</pre>
+{% endblock %}

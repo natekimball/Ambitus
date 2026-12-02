@@ -1,0 +1,25 @@
+schema_version = "1.4"
+
+[task]
+name = "blender/red-cube"
+version = "1.0.0"
+description = "Smoke test: render a red cube"
+keywords = ["blender", "3d", "rendering", "smoke-test"]
+
+[metadata]
+difficulty = "trivial"
+
+[environment]
+cpus = 2
+memory_mb = 4096
+storage_mb = 10240
+build_timeout_sec = 1200.0
+network_mode = "public"
+
+[agent]
+timeout_sec = 900
+
+[verifier]
+timeout_sec = 600
+network_mode = "public"
+env = { ANTHROPIC_API_KEY = "${ANTHROPIC_API_KEY:-}", JUDGE_MODEL = "${JUDGE_MODEL:-claude-sonnet-5}" }

@@ -1,0 +1,10 @@
+{"deliverables": {"blend": "mushroom_cluster.blend", "image": "output.png", "video": null},
+ "criteria": [
+  {"id": "eevee_render", "weight": 1, "kind": "programmatic", "text": "Render engine is Eevee and output.png is 1920x1080"},
+  {"id": "materials", "weight": 4, "kind": "programmatic", "text": "Materials with white, red, beige and brown base colours exist and are each assigned to at least one mesh"},
+  {"id": "spot_lighting", "weight": 3, "kind": "programmatic", "text": "Exactly three or more spot lights exist (key, fill, rim)"},
+  {"id": "camera_and_meshes", "weight": 2, "kind": "programmatic", "text": "A camera exists and the scene has enough meshes for 4 mushrooms, spots and a stage"},
+  {"id": "cluster_layout", "weight": 2, "kind": "visual", "text": "Four toadstool mushrooms: one large central, two medium flanking, one small in front, standing on a cylindrical stage"},
+  {"id": "spots_and_gills", "weight": 5, "kind": "visual", "text": "Cap spots are modelled geometry (not painted) and cap undersides show radial gill ridges"},
+  {"id": "cap_variety_and_style", "weight": 6, "kind": "visual", "text": "Caps vary in shape (narrow, wide, wavy edge, tilted) and the whole scene is in a cartoon style"}
+ ]}

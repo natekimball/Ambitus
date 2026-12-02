@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block head %}{% if v.status in ('queued','running') %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
+{% block body %}
+<p><a href="/qa">← all QA</a> · source job{{ 's' if v.job_ids|length != 1 }}: {% for j in v.job_ids %}<a href="/jobs/{{ j }}"><code>{{ j }}</code></a> {% endfor %}</p>
+<h2>QA report <code>{{ v.id }}</code> <span class="st {{ v.status }}">{{ v.status }}</span></h2>
+<p class="muted">{{ v.tasks|length }} task{{ 's' if v.tasks|length != 1 }}, one QA run each · model {{ v.model }} · by {{ v.created_by }} · {{ v.created_at|ts }}</p>
+{% if v.context %}<div class="card"><b>Additional focus:</b> {{ v.context }}</div>{% endif %}
+{% if v.status in ('queued','running') %}<p class="muted">QA agents are working, one per task, in parallel (typically a few minutes). This page refreshes every 10 s.</p>{% endif %}
+{% for t in v.tasks %}
+<h3><a href="/tasks/{{ t.task_id }}">{{ t.task_id }}</a> <span class="st {{ t.status }}">{{ t.status }}</span>
+{% if t.run_id %}<span class="muted" style="font-size:13px;font-weight:normal"> · <a href="/runs/{{ t.run_id }}#transcript">QA agent's transcript</a></span>{% endif %}</h3>
+{% if t.error %}<p style="color:#b3261e">{{ t.error }}</p>{% endif %}
+{% if t.status == 'completed' %}
+{% if t.flags %}
+<table><tr><th>Severity</th><th>Category</th><th>Issue</th><th>Recommendation</th><th>Evidence</th></tr>
+{% for f in t.flags %}<tr><td><span class="st {{ {'high':'failed','medium':'running','low':'queued'}[f.severity] }}">{{ f.severity }}</span></td>
+<td>{{ f.category|replace('_',' ') }}</td><td>{{ f.issue }}</td><td>{{ f.recommendation }}</td>
+<td class="muted">{% for e in f.evidence %}<div>{% if e.run_id %}<a href="/runs/{{ e.run_id }}"><code>{{ e.run_id }}</code></a> {% endif %}<code>{{ e.file }}</code>{% if e.excerpt %}: “{{ e.excerpt[:200] }}”{% endif %}</div>{% endfor %}</td></tr>
+{% endfor %}</table>
+{% else %}<p class="muted">No issues flagged.</p>{% endif %}
+{% endif %}
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,39 @@
+# Fly.io config. One machine runs web + worker (platform/start.sh); state lives on the /data volume.
+app = "nate-rollout-platform"
+primary_region = "sjc"
+kill_signal = "SIGTERM"
+kill_timeout = 120          # time for the worker to stop harbor, delete sandboxes and requeue on deploy
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  HARBOR_ENV_TYPE = "daytona"
+  MAX_CONCURRENCY = "2"
+  JUDGE_MODEL = "claude-sonnet-5-5"
+  ALLOWED_EMAIL_DOMAINS = "ambitus.ai"
+  ALLOWED_EMAILS = "natekimball1@gmail.com"
+  SESSION_HTTPS_ONLY = "1"
+  PUBLIC_URL = "https://nate-rollout-platform.fly.dev"
+
+[[mounts]]
+  source = "platform_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"   # the worker must keep running even when nobody is browsing
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "60s"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "4gb"

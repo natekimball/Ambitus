@@ -1,0 +1,81 @@
+{
+ "deliverables": {
+  "blend": "microwave.blend",
+  "image": "output.png",
+  "video": null
+ },
+ "criteria": [
+  {
+   "id": "render_settings",
+   "weight": 1,
+   "kind": "programmatic",
+   "text": "Render engine is Cycles and resolution is 1920x1080; output.png is 1920x1080"
+  },
+  {
+   "id": "text_labels",
+   "weight": 2,
+   "kind": "programmatic",
+   "text": "At least six text objects exist (button, dial and tag labels)"
+  },
+  {
+   "id": "materials_variety",
+   "weight": 2,
+   "kind": "programmatic",
+   "text": "At least four distinct materials are assigned, including a glass/transmissive one for the window"
+  },
+  {
+   "id": "lighting",
+   "weight": 1,
+   "kind": "programmatic",
+   "text": "World uses node-based environment lighting and the scene has at least two lights"
+  },
+  {
+   "id": "enough_parts",
+   "weight": 1,
+   "kind": "programmatic",
+   "text": "At least 8 mesh objects and a camera exist"
+  },
+  {
+   "id": "parts_visible",
+   "weight": 3,
+   "kind": "visual",
+   "text": "A microwave with clearly distinguishable body, door, control panel, power dial, a black door-release button below the dial, and four legs, with realistic rectangular proportions"
+  },
+  {
+   "id": "metal_mapping",
+   "weight": 2,
+   "kind": "visual",
+   "text": "The exterior body and door frame show a metal texture with no obvious stretching, seams, or misalignment"
+  },
+  {
+   "id": "panel_buttons",
+   "weight": 2,
+   "kind": "visual",
+   "text": "Two rows of three buttons with a separator, labelled in order Popcorn, Keep Warm, Auto Defrost, Quick 30s, Less, More"
+  },
+  {
+   "id": "dial_labels",
+   "weight": 2,
+   "kind": "visual",
+   "text": "A cylindrical power dial with a bevelled top and the labels 'Time' (left) and 'Start' (right) beside it"
+  },
+  {
+   "id": "door_window",
+   "weight": 2,
+   "kind": "visual",
+   "text": "The door has a rounded-corner rectangular window showing a white interior, and a matte black centre distinct from the metal frame"
+  },
+  {
+   "id": "tag_and_interior",
+   "weight": 2,
+   "kind": "visual",
+   "text": "A 'San-Sumg' tag in italics below the window; interior shows a rotating plate and orange lights"
+  },
+  {
+   "id": "framing",
+   "weight": 1,
+   "kind": "visual",
+   "text": "Black background, model appears suspended, camera centred directly in front with the whole microwave in frame"
+  }
+ ]
+}

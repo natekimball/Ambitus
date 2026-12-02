@@ -1,0 +1,8 @@
+{"deliverables": {"blend": "red_cube.blend", "image": "output.png", "video": null},
+ "criteria": [
+  {"id": "image_size", "weight": 1, "kind": "programmatic", "text": "output.png is 640x480"},
+  {"id": "cube_exists", "weight": 1, "kind": "programmatic", "text": "A cube mesh (8 vertices, 6 faces) exists"},
+  {"id": "red_material", "weight": 1, "kind": "programmatic", "text": "The cube has a material with a red base colour"},
+  {"id": "camera_and_light", "weight": 1, "kind": "programmatic", "text": "A camera and a light exist"},
+  {"id": "red_cube_visible", "weight": 1, "kind": "visual", "text": "A red cube is clearly visible in the render"}
+ ]}

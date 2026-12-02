@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block head %}<meta http-equiv="refresh" content="3">{% endblock %}
+{% block body %}
+<h2>Daytona sandboxes</h2>
+<p class="muted">Live from the Daytona API (not our database), filtered to label <code>app={{ v.label }}</code>, so
+sandboxes from other projects in the shared org are never shown. Refreshes every 3 s · as of {{ v.as_of|ts }}</p>
+{% if v.env != 'daytona' %}<p>This deployment runs rollouts with <code>{{ v.env }}</code>, not Daytona.</p>{% endif %}
+{% if v.error %}<p style="color:#b3261e">Daytona API error: {{ v.error }}</p>{% endif %}
+<table><tr><th>Sandbox</th><th>State</th><th>Run</th><th>Task / attempt / try</th><th>Run status</th><th>Job</th><th>Resources</th><th>Created</th></tr>
+{% for b in v.sandboxes %}<tr><td><code>{{ b.id[:12] }}</code></td>
+<td><span class="st {{ 'running' if b.state=='STARTED' else ('cancelled' if b.state in ('DESTROYING','STOPPING','STOPPED') else 'queued') }}">{{ b.state }}</span></td>
+<td>{% if b.run %}<a href="/runs/{{ b.run.id }}"><code>{{ b.run.id }}</code></a>{% else %}<code>{{ b.run_id }}</code> <span class="muted">(unknown run)</span>{% endif %}</td>
+<td>{% if b.run %}{{ b.run.task_id }} · a{{ b.run.attempt }} · t{{ b.run.try_no }}{% endif %}</td>
+<td>{% if b.run %}<span class="st {{ b.run.status }}">{{ b.run.status }}</span>{% endif %}</td>
+<td>{% if b.run %}<a href="/jobs/{{ b.run.job_id }}"><code>{{ b.run.job_id }}</code></a>{% endif %}</td>
+<td class="muted">{{ b.cpu }} CPU · {{ b.memory_gb }} GB</td><td class="muted">{{ b.created_at[:19] }}</td></tr>
+{% else %}<tr><td colspan="8">No sandboxes with our label right now.</td></tr>{% endfor %}</table>
+{% if v.running_runs_without_sandbox %}<h3>Running runs without a sandbox yet</h3>
+<p class="muted">Normal for the first seconds of a run (Harbor starting / creating the sandbox).</p>
+<ul>{% for r in v.running_runs_without_sandbox %}<li><a href="/runs/{{ r.id }}"><code>{{ r.id }}</code></a> {{ r.task_id }} · a{{ r.attempt }} · t{{ r.try_no }} · started {{ r.started_at|ts }}</li>{% endfor %}</ul>{% endif %}
+{% endblock %}

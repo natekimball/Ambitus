@@ -1,0 +1,5 @@
+{"blend": "microwave.blend", "image": "output.png", "video": null, "samples": 64, "time_limit_sec": 900, "scale": 100,
+ "relink": {"lissete-laverde-4JhCV1YrG1o-unsplash.jpg": "clock.png",
+            "colorful_studio_1k.hdr": "cyclorama_hard_light_2k.hdr",
+            "adams_place_bridge_1k.hdr": "cyclorama_hard_light_2k.hdr",
+            "aerodynamics_workshop_1k.hdr": "cyclorama_hard_light_2k.hdr"}}

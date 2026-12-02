@@ -1,0 +1,8 @@
+# Cartoon toadstool cluster with three-point lighting
+
+You are working in a headless Linux container with **Blender 4.5.7** installed (`blender` on PATH). There is no GUI: do your work by writing Python scripts that use `bpy` and running them with `blender -b --python your_script.py`. Input files referenced below are in `/app/starting_assets/`. Save all deliverables directly into `/app` (the working directory) using exactly the file names requested.
+
+## Task
+
+Create a cluster of 4 toadstool mushrooms consisting of 1 large central mushroom, 2 medium mushrooms flanking it, and 1 small mushroom in front. The mushroom caps should vary in shape (narrow, wide, wavy edge, tilted) from each other. The underside of each mushroom cap should have radial gill ridges modeled into the geometry. They are to be made in a cartoon style aesthetic. The spots on the mushroom caps need to be modeled as well. Create 4 materials; each material should have one of the following colors: white, red, beige, brown. Assign the materials to the meshes: red (cap), white (spots), beige (stem), brown (stage). Create a small cylindrical stage and place the mushrooms on it as a cluster. Make the stage a brown color. Create a camera and position it in front of the cluster. Use spotlights to create 3 point lighting: 1 key light, 1 fill light to soften shadows, and 1 back light as a rim light to illuminate the scene. Render a single image at 1920x1080 resolution (16:9 aspect ratio) from the camera view using the default Eevee settings and name it “output.png”. Once the project is completed, save the Blender project as “mushroom_cluster.blend”.
+

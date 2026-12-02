@@ -1,0 +1,14 @@
+{"deliverables": {"blend": "coffee_mug_scene.blend", "image": "output.png", "video": null},
+ "criteria": [
+  {"id": "square_render", "weight": 1, "kind": "programmatic", "text": "output.png is 1080x1080"},
+  {"id": "cycles_samples", "weight": 1, "kind": "programmatic", "text": "Render engine is Cycles with at least 128 samples"},
+  {"id": "logo_texture_used", "weight": 2, "kind": "programmatic", "text": "coffee_roast_logo.png is used by a material"},
+  {"id": "three_lights", "weight": 1, "kind": "programmatic", "text": "Scene contains at least three lights"},
+  {"id": "camera_dof", "weight": 1, "kind": "programmatic", "text": "Active camera has depth of field enabled with f-stop <= 4"},
+  {"id": "mug_material", "weight": 3, "kind": "visual", "text": "The mug is white glossy ceramic/porcelain with clearly visible specular highlights"},
+  {"id": "logo_visible", "weight": 3, "kind": "visual", "text": "The entire coffee logo is visible on the front of the mug, not cut off, wrapped around the sides, stretched, or distorted, and retains its brown colours"},
+  {"id": "logo_placement", "weight": 2, "kind": "visual", "text": "Logo is horizontally centred and in the upper half of the mug's front face"},
+  {"id": "surface_and_backdrop", "weight": 2, "kind": "visual", "text": "Mug sits on a polished marble countertop with a soft contact shadow; a stone or marble slab wall is the backdrop"},
+  {"id": "lighting_and_framing", "weight": 3, "kind": "visual", "text": "Three-point lighting is evident (key upper-left, soft fill, rim highlight on right edge); three-quarter front camera, slightly above rim, mug fills most of the frame"},
+  {"id": "shallow_dof", "weight": 2, "kind": "visual", "text": "Mug is sharp while the background wall is visibly blurred"}
+ ]}

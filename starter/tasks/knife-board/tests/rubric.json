@@ -1,0 +1,12 @@
+{"deliverables": {"blend": "knives.blend", "image": "output.png", "video": null},
+ "criteria": [
+  {"id": "named_objects", "weight": 1, "kind": "programmatic", "text": "Objects magnetic_board, carving_knife, bread_knife, chef_knife, paring_knife and honing_steel exist"},
+  {"id": "uv_unwrapped", "weight": 2, "kind": "programmatic", "text": "All six objects have UV maps, packed within the 0-1 tile"},
+  {"id": "wood_textures", "weight": 2, "kind": "programmatic", "text": "The provided wood textures are used by materials on the board and the knives"},
+  {"id": "aluminum_material", "weight": 2, "kind": "programmatic", "text": "A metallic material is shared by the blades, the honing steel and the board foundation"},
+  {"id": "sun_and_camera", "weight": 1, "kind": "programmatic", "text": "A Sun light and a camera exist"},
+  {"id": "board_shape", "weight": 1, "kind": "visual", "text": "The board has a slanted wooden base and a metal foundation"},
+  {"id": "knife_order", "weight": 2, "kind": "visual", "text": "Knives are on the board blades-down, right-to-left carving, bread, chef, paring, each positioned lower than the previous"},
+  {"id": "brushed_metal", "weight": 1, "kind": "visual", "text": "Blades, rod and foundation show a brushed aluminium look"},
+  {"id": "framing", "weight": 1, "kind": "visual", "text": "Honing steel on the front of the foundation; camera slightly above the board with the whole object visible"}
+ ]}

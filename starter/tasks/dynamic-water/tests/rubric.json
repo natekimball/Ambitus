@@ -1,0 +1,12 @@
+{"deliverables": {"blend": "dynamic_water_body.blend", "image": null, "video": "output.mp4"},
+ "criteria": [
+  {"id": "video_length", "weight": 2, "kind": "programmatic", "text": "output.mp4 is 250 frames at 24 fps"},
+  {"id": "core_objects", "weight": 3, "kind": "programmatic", "text": "A ~10x10 m plane, a ~1 m sphere, and a particle system exist"},
+  {"id": "collection", "weight": 1, "kind": "programmatic", "text": "Water body, sphere and particle emitter are in a collection named Dynamic_Water"},
+  {"id": "subsurf_unapplied", "weight": 2, "kind": "programmatic", "text": "The water body has an unapplied Subdivision Surface modifier"},
+  {"id": "water_material", "weight": 1, "kind": "programmatic", "text": "A material with IOR 1.333, Transmission 1 and Blended render method is applied to the water and the raindrops"},
+  {"id": "raindrop_hidden", "weight": 1, "kind": "programmatic", "text": "The raindrop source mesh is hidden and is the particle system's instance object"},
+  {"id": "sphere_waves", "weight": 5, "kind": "visual", "text": "A sphere moving through the water creates visible waves/ripples"},
+  {"id": "rain_ripples", "weight": 5, "kind": "visual", "text": "3D raindrops fall and create ripples on the water surface"},
+  {"id": "camera_and_light", "weight": 4, "kind": "visual", "text": "Three-quarter camera angle slightly above the water with the whole water body in frame; soft diffuse light from above-left"}
+ ]}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% macro money(x) %}{{ '$%.2f'|format(x or 0) }}{% endmacro %}
+{% macro dur(sec) %}{% if sec is not none %}{{ (sec // 60)|int }}m {{ (sec % 60)|int }}s{% endif %}{% endmacro %}
+{% macro row_cells(x) %}<td>{{ x.runs }}</td><td>{{ x.completed }}</td><td>{{ x.failed }}</td><td>{{ x.mean_reward if x.mean_reward is not none else '—' }}</td>
+<td>{{ dur(x.mean_duration_sec) }}</td><td>{{ x.total_run_minutes or 0 }}</td><td>{{ money(x.total_cost_usd) }}</td><td>{{ money(x.mean_cost_usd) }}</td>
+<td class="muted">{{ '{:,}'.format(x.input_tokens or 0) }} / {{ '{:,}'.format(x.output_tokens or 0) }}</td>{% endmacro %}
+{% set head %}<th>Runs</th><th>Completed</th><th>Failed</th><th>Mean reward</th><th>Mean duration</th><th>Run-minutes</th><th>Total cost</th><th>Cost / run</th><th>Tokens in / out</th>{% endset %}
+{% block body %}
+<h2>Duration &amp; cost</h2>
+<p class="muted">Agent LLM cost as reported by Harbor (the LLM judge's calls are not included). Every try counts toward time and cost; mean reward is over completed runs. JSON: <code>GET /dashboard</code> with a bearer token.</p>
+<h3>Totals</h3>
+<table><tr><th>Kind</th>{{ head }}</tr>{% for x in d.totals %}<tr><td>{{ 'Rollouts' if x.kind == 'rollout' else 'Task QA' }}</td>{{ row_cells(x) }}</tr>{% endfor %}</table>
+<h3>By model</h3>
+<table><tr><th>Model</th>{{ head }}</tr>{% for x in d.by_model %}<tr><td>{{ x.model }}</td>{{ row_cells(x) }}</tr>{% endfor %}</table>
+<h3>By task</h3>
+<table><tr><th>Task</th>{{ head }}</tr>{% for x in d.by_task %}<tr><td><a href="/tasks/{{ x.task_id }}">{{ x.task_id }}</a></td>{{ row_cells(x) }}</tr>{% endfor %}</table>
+<h3>By job (latest 50)</h3>
+<table><tr><th>Job</th><th>Model</th><th>Wall time</th>{{ head }}</tr>{% for x in d.by_job %}<tr><td><a href="/jobs/{{ x.job_id }}"><code>{{ x.job_id }}</code></a></td><td>{{ x.model }}</td><td>{{ x.wall_minutes or 0 }} min</td>{{ row_cells(x) }}</tr>{% endfor %}</table>
+{% endblock %}

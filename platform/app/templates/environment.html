@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block body %}
+<h2>Environment: {{ environment }}</h2>
+<p class="muted">Headless Blender 4.5.7 sandbox. Each task is addressed by its ID; jobs reference task IDs.</p>
+<form method="post" action="/jobs/new">
+<table><tr><th></th><th>Task ID</th><th>Name</th><th>Difficulty</th></tr>
+{% for t in tasks %}<tr><td><input type="checkbox" name="task_ids" value="{{ t.task_id }}" id="t-{{ t.task_id }}"></td>
+<td><label for="t-{{ t.task_id }}"><code>{{ t.task_id }}</code></label></td><td><a href="/tasks/{{ t.task_id }}">{{ t.description or t.name }}</a></td>
+<td>{{ t.difficulty }}</td></tr>{% endfor %}
+</table>
+<div class="card"><b>Create job</b><br><br>
+Model: <select name="model">{% for m in models %}<option value="{{ m }}">{{ m }}{% if m == 'oracle' %} (reference solution, no LLM agent){% endif %}</option>{% endfor %}</select>
+&nbsp; Attempts per task: <input type="number" name="n_attempts" min="1" max="10" value="1" style="width:4em">
+&nbsp; <button>Create job</button></div>
+</form>
+{% endblock %}

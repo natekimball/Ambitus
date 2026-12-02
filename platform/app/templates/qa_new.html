@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block body %}
+<p><a href="/jobs">← jobs</a> · <a href="/qa">all QA</a></p>
+<h2>New Task QA</h2>
+{% if not jobs %}<p>No jobs selected. Go to <a href="/jobs">Jobs</a>, tick one or more finished jobs and click "QA selected jobs".</p>
+{% else %}
+<form method="post" action="/qa" class="card">
+<b>Jobs</b> (every rollout of the chosen tasks in these jobs goes to the QA agent):
+<table><tr><th>Job</th><th>Agent</th><th>Model</th><th>Created</th></tr>
+{% for j in jobs %}<tr><td><input type="hidden" name="job_ids" value="{{ j.id }}"><a href="/jobs/{{ j.id }}"><code>{{ j.id }}</code></a></td>
+<td>{{ j.agent }}{% if j.agent == 'oracle' %} <span class="muted">(reference solution)</span>{% endif %}</td><td>{{ j.model }}</td><td class="muted">{{ j.created_at|ts }}</td></tr>{% endfor %}</table>
+{% if not (jobs|selectattr('agent','equalto','oracle')|list) %}<p class="muted">Tip: include an oracle job for these tasks so QA can check that the reference solution gets full marks.</p>{% endif %}
+<br><b>Tasks</b> (all of their runs in the selected jobs have finished):<br>
+{% for t in eligible %}<label style="margin-right:14px"><input type="checkbox" name="task_ids" value="{{ t }}" checked> {{ t }} <span class="muted">({{ in_jobs[t]|length }} job{{ 's' if in_jobs[t]|length != 1 }})</span></label>{% else %}<p class="muted">No task has all its runs finished in these jobs yet.</p>{% endfor %}
+<br><br><label>Additional focus (optional, added to the default QA procedure):<br>
+<textarea name="context" rows="2" style="width:100%" placeholder="e.g. look closely at why the judge fails the lighting criterion"></textarea></label><br>
+Model: <select name="model">{% for m in models %}<option>{{ m }}</option>{% endfor %}</select>
+{% if eligible %}<button>Run QA</button>{% endif %}
+</form>{% endif %}
+{% endblock %}

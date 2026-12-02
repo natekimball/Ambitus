@@ -1,0 +1,26 @@
+schema_version = "1.4"
+
+[task]
+name = "blender/microwave"
+version = "1.0.0"
+description = "Model and render a textured microwave"
+keywords = ["blender", "3d", "rendering"]
+
+[metadata]
+source_task = "task_1000"
+difficulty = "hard"
+
+[environment]
+cpus = 2
+memory_mb = 4096
+storage_mb = 10240
+build_timeout_sec = 1200.0
+network_mode = "public"
+
+[agent]
+timeout_sec = 3600
+
+[verifier]
+timeout_sec = 1200
+network_mode = "public"
+env = { ANTHROPIC_API_KEY = "${ANTHROPIC_API_KEY:-}", JUDGE_MODEL = "${JUDGE_MODEL:-claude-sonnet-5}" }

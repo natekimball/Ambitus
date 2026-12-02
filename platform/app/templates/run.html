@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block head %}{% if r.status in ('queued','running') %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block body %}
+<p><a href="/jobs/{{ r.job_id }}">← job {{ r.job_id }}</a></p>
+<h2>Run <code>{{ r.id }}</code> <span class="st {{ r.status }}">{{ r.status }}{% if r.failure_kind %}: {{ r.failure_kind }}{% endif %}</span></h2>
+<p class="muted">task <a href="/tasks/{{ r.task_id }}">{{ r.task_id }}</a> · attempt {{ r.attempt }} · try {{ r.try_no }}
+ · started {{ r.started_at|ts }} · finished {{ r.finished_at|ts }} · duration {{ r|dur }} · worker {{ r.worker_id or '' }}</p>
+{% if related|length > 1 %}<p>Tries of this attempt: {% for x in related %}<a href="/runs/{{ x.id }}">#{{ x.try_no }} {{ x.status }}{% if x.failure_kind %}:{{ x.failure_kind }}{% endif %}</a>{% if not loop.last %} → {% endif %}{% endfor %}</p>{% endif %}
+{% if r.cancel_requested and r.status == 'running' %}<p class="muted" style="float:right">cancelling…</p>{% endif %}
+{% if can_retry %}<form method="post" action="/runs/{{ r.id }}/retry" style="float:right"><button>Retry this run</button></form>{% endif %}
+<div class="card"><b>Reward:</b> {{ '%.4f'|format(r.reward) if r.reward is not none else '—' }}
+{% if r.error %}<br><b>Why it failed:</b> <code>{{ r.error }}</code>{% endif %}</div>
+{% if r.log_tail %}<details {% if r.status=='failed' %}open{% endif %}><summary>Last log lines</summary><pre>{{ r.log_tail }}</pre></details>{% endif %}
+
+{% if media %}<h3>Deliverables (what the grader saw)</h3>
+{% for m in media %}<div style="margin:8px 0"><div class="muted">{{ m.path }} · {{ m.size }} bytes</div>
+{% if m.size < 1024 %}<p style="color:#b3261e">Empty file ({{ m.size }} bytes): no frames/pixels were written, e.g. the process was killed before producing output.</p>
+{% elif m.path.lower().endswith('.mp4') %}<video src="/runs/{{ r.id }}/files/{{ m.path }}" controls style="max-width:100%;max-height:480px"></video>
+{% else %}<a href="/runs/{{ r.id }}/files/{{ m.path }}"><img src="/runs/{{ r.id }}/files/{{ m.path }}" style="max-width:100%;max-height:480px;border:1px solid #ddd"></a>{% endif %}</div>{% endfor %}{% endif %}
+{% if report %}<h3>Grader report</h3>
+<table><tr><th>Criterion</th><th>Kind</th><th>Weight</th><th>Result</th><th>Note</th></tr>
+{% for c in report.results %}<tr><td><code>{{ c.id }}</code></td><td>{{ c.kind }}</td><td>{{ c.weight }}</td>
+<td>{% if c.passed is none %}skipped{% elif c.passed %}✅ pass{% else %}❌ fail{% endif %}</td><td class="muted">{{ c.note }}</td></tr>{% endfor %}</table>
+{% if report.missing_deliverables %}<p>Missing deliverables: {{ report.missing_deliverables }}</p>{% endif %}{% endif %}
+
+{% if r.status == 'running' %}<div class="card"><b>Live</b> <span class="muted">· this run is in progress; the page refreshes every 5 s. The transcript below is streamed from the sandbox as the agent works.</span>
+<details open><summary>Harbor log (latest)</summary><pre>{{ live_log or '(no output yet)' }}</pre></details></div>{% endif %}
+<h3 id="transcript">Transcript{% if r.status == 'running' %} <span class="muted" style="font-size:13px">(live)</span>{% endif %}</h3>
+{% if tkind == 'trajectory' %}
+ {% set fm = transcript.get('final_metrics') or {} %}{% set ag = transcript.get('agent') or {} %}
+ <p class="muted">{{ ag.get('name', '') }} {{ ag.get('version', '') }} · {{ ag.get('model_name', '') }} · {{ fm.total_steps }} steps ·
+ {{ fm.total_prompt_tokens }} in / {{ fm.total_completion_tokens }} out tokens · ${{ '%.4f'|format(fm.total_cost_usd or 0) }} · <a href="/api/runs/{{ r.id }}/transcript">raw JSON</a></p>
+ {% for st in transcript.get('steps') or [] %}<div class="step {{ st.source }}"><div class="muted">#{{ st.step_id }} {{ st.source }} · {{ st.timestamp }}</div>
+  {% if st.message %}{% if st.source == 'user' %}<details><summary>prompt ({{ st.message|length }} chars)</summary><pre>{{ st.message }}</pre></details>{% else %}<pre>{{ st.message }}</pre>{% endif %}{% endif %}
+  {% for tc in st.tool_calls or [] %}<div><b>→ {{ tc.function_name }}</b><pre>{{ tc.arguments.command if tc.arguments and tc.arguments.command else tc.arguments|tojson(indent=1) }}</pre></div>{% endfor %}
+  {% for res in (st.observation or {}).get('results', []) %}{% set d = res.display or {} %}
+   {% if d.image %}<div class="muted">screenshot the agent looked at:</div><img src="{{ d.image }}" style="max-width:100%;max-height:420px;border:1px solid #ddd">
+   {% else %}<details><summary>tool result ({{ (d.text or res.content or '')|length }} chars)</summary><pre>{{ d.text or res.content }}</pre></details>{% endif %}{% endfor %}
+ </div>{% endfor %}
+{% elif tkind == 'text' %}<pre>{{ transcript }}</pre>
+{% else %}<p class="muted">No transcript yet.</p>{% endif %}
+
+{% if files %}<h3>Artifacts</h3><ul>{% for f in files %}<li><a href="/runs/{{ r.id }}/files/{{ f }}">{{ f }}</a></li>{% endfor %}</ul>{% endif %}
+{% endblock %}

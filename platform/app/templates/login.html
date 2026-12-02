@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}
+<h2>Sign in</h2>
+<p class="muted">Access is limited to @ambitus.ai accounts (plus explicitly allowed addresses).</p>
+{% if error %}<p style="color:#b3261e">{{ error }}</p>{% endif %}
+{% if google %}<p><a href="/auth/google?next={{ next|urlencode }}"><button>Sign in with Google</button></a></p>{% endif %}
+{% if dev %}<form method="post" action="/auth/dev" class="card"><b>Dev login (local only)</b><br>
+<input name="email" placeholder="you@ambitus.ai" size="30"><input type="hidden" name="next" value="{{ next }}"> <button>Log in</button></form>{% endif %}
+{% if not google and not dev %}<p>No login method configured (set GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).</p>{% endif %}
+{% endblock %}

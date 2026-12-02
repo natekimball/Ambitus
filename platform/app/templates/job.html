@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block head %}{% if s.status in ('queued','running','cancelling') %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block body %}
+<h2>Job <code>{{ job.id }}</code> <span class="st {{ s.status }}">{{ s.status }}</span></h2>
+{% set task_ids = runs|map(attribute="task_id")|unique|list %}
+<p><b>{{ task_ids|length }} task{{ "s" if task_ids|length != 1 }} × {{ job.n_attempts }} attempt{{ "s" if job.n_attempts != 1 }} = {{ task_ids|length * job.n_attempts }} runs</b>: {{ task_ids|join(", ") }}</p>
+<p class="muted">{{ job.agent }} · {{ job.model }} · created {{ job.created_at|ts }} by {{ job.created_by }}
+{% if s.status in ('queued','running','cancelling') %} · auto-refreshing every 5s{% endif %}</p>
+<div class="card"><b>Summary</b> —
+ {% for k, v in s.counts|dictsort %}<span class="st {{ k.split(':')[0] }}">{{ k }}: {{ v }}</span> {% endfor %}
+ &nbsp; mean reward: <b>{{ s.mean_reward if s.mean_reward is not none else '—' }}</b>
+ &nbsp; pass rate (reward = 1): <b>{{ '%.0f%%'|format(s.pass_rate*100) if s.pass_rate is not none else '—' }}</b>
+ <span class="muted">(over {{ s.n_attempts_total }} attempts, latest try each; mean includes agent timeouts at their grade, 0 if ungraded)</span>
+ {% if s.status in ('queued','running') %}<form method="post" action="/jobs/{{ job.id }}/cancel" style="display:inline;float:right"><button class="danger">Cancel job</button></form>{% endif %}
+</div>
+<table><tr><th>Run</th><th>Task</th><th>Attempt</th><th>Try</th><th>Status</th><th>Reward</th><th>Duration</th><th>Error</th><th></th></tr>
+{% for r in runs %}<tr><td><a href="/runs/{{ r.id }}"><code>{{ r.id }}</code></a></td><td>{{ r.task_id }}</td><td>{{ r.attempt }}</td>
+<td>{{ r.try_no }}{% if r.retry_of %} <span class="muted">↻ of <a href="/runs/{{ r.retry_of }}">{{ r.retry_of[:6] }}</a></span>{% endif %}</td>
+<td><span class="st {{ r.status }}">{{ r.status }}{% if r.failure_kind %}: {{ r.failure_kind }}{% endif %}</span>{% if r.cancel_requested and r.status=='running' %} <span class="muted">cancelling…</span>{% endif %}</td>
+<td>{{ '%.2f'|format(r.reward) if r.reward is not none else '' }}</td><td>{{ r|dur }}</td>
+<td class="muted">{{ (r.error or '')[:120] }}</td><td>{% if r.trial_dir %}<a href="/runs/{{ r.id }}#transcript">transcript</a>{% endif %}
+{% if r.status in ('completed','failed','cancelled') and r.try_no == latest_try[(r.task_id, r.attempt)] %}<form method="post" action="/runs/{{ r.id }}/retry" style="display:inline"><button style="padding:1px 6px;font-size:12px">retry</button></form>{% endif %}</td></tr>{% endfor %}
+</table>
+{% if qa_of %}<div class="card">This is the job that runs <a href="/qa/{{ qa_of }}">QA report {{ qa_of }}</a>.</div>{% endif %}
+{% if job.kind == 'rollout' %}
+<h3 id="qa">Task QA</h3>
+{% if qa_eligible %}
+<form method="post" action="/jobs/{{ job.id }}/qa" class="card">
+<b>Run QA</b> <span class="muted">reviews the selected tasks using every rollout of them in this job, plus the task's own files (instruction, rubric, checks). To compare with other jobs (e.g. an oracle job), tick them together on the <a href="/jobs">Jobs</a> page.</span><br><br>
+Tasks (all attempts finished): {% for t in qa_eligible %}<label style="margin-right:12px"><input type="checkbox" name="task_ids" value="{{ t }}" checked> {{ t }}</label>{% endfor %}<br><br>
+<label>Additional focus (optional, added to the default QA procedure):<br>
+<textarea name="context" rows="2" style="width:100%" placeholder="e.g. look closely at why the judge fails the lighting criterion"></textarea></label><br>
+Model: <select name="model">{% for m in models %}<option>{{ m }}</option>{% endfor %}</select> <button>Run QA</button>
+</form>
+{% else %}<p class="muted">QA becomes available for a task once all of its attempts in this job have finished.</p>{% endif %}
+{% if qa_reports %}<table><tr><th>QA report</th><th>Tasks</th><th>Status</th><th>Flags</th><th>Created</th></tr>
+{% for q in qa_reports %}<tr><td><a href="/qa/{{ q.id }}"><code>{{ q.id }}</code></a></td><td>{{ q.task_ids|join(", ") }}</td>
+<td><span class="st {{ q.status }}">{{ q.status }}</span></td>
+<td>{% if q.status == 'completed' %}{{ q.flags|length }}{% if q.flags %} ({{ q.flags|selectattr('severity','equalto','high')|list|length }} high){% endif %}{% endif %}</td>
+<td class="muted">{{ q.created_at|ts }}</td></tr>{% endfor %}</table>{% endif %}
+{% endif %}
+<p class="muted">API: <code>GET /jobs/{{ job.id }}</code> (JSON with a bearer token)</p>
+{% endblock %}

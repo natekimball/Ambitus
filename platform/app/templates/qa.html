@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body %}
+<h2>Task QA</h2>
+<p class="muted">Results per task across all QA runs, newest first. Start QA from <a href="/jobs">Jobs</a> (tick several jobs, e.g. oracle + models) or from a finished job's page.</p>
+{% for task_id, entries in by_task.items() %}
+<h3><a href="/tasks/{{ task_id }}">{{ task_id }}</a></h3>
+{% for e in entries %}<div class="card"><a href="/qa/{{ e.report_id }}">report <code>{{ e.report_id }}</code></a> on
+job{{ 's' if e.job_ids|length != 1 }} {% for j in e.job_ids %}<a href="/jobs/{{ j }}"><code>{{ j }}</code></a> {% endfor %} · <span class="st {{ e.status }}">{{ e.status }}</span> · <span class="muted">{{ e.created_at|ts }}</span>
+{% if e.error %}<p style="color:#b3261e">{{ e.error }}</p>{% endif %}
+{% if e.status == 'completed' %}{% set flags = e.flags %}{% if flags %}<table><tr><th>Severity</th><th>Category</th><th>Issue</th><th>Recommendation</th><th>Evidence</th></tr>
+{% for f in flags %}<tr><td><span class="st {{ {'high':'failed','medium':'running','low':'queued'}[f.severity] }}">{{ f.severity }}</span></td>
+<td>{{ f.category|replace('_',' ') }}</td><td>{{ f.issue }}</td><td>{{ f.recommendation }}</td>
+<td class="muted">{% for e in f.evidence %}<div>{% if e.run_id %}<a href="/runs/{{ e.run_id }}"><code>{{ e.run_id }}</code></a> {% endif %}<code>{{ e.file }}</code>{% if e.excerpt %}: “{{ e.excerpt[:200] }}”{% endif %}</div>{% endfor %}</td></tr>
+{% endfor %}</table>{% else %}<p class="muted">No issues flagged.</p>{% endif %}{% endif %}
+</div>{% endfor %}
+{% else %}<p>No QA runs yet.</p>{% endfor %}
+{% endblock %}
