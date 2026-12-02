@@ -242,30 +242,39 @@ ASCII version (for a terminal or whiteboard):
 ```mermaid
 erDiagram
     direction LR
-    jobs ||--o{ runs : contains
-    tasks ||--o{ task_releases : "versions v1, v2"
-    tasks ||--o{ runs : "task_id + task_version"
-    runs ||--o| runs : retry_of
-    qa_reports ||--o{ qa_task_runs : "one per task"
-    qa_task_runs }o--|| jobs : "QA job"
-    jobs { text id PK
-           text model
-           text kind "rollout or qa" }
-    runs { text id PK
-           text status
-           text failure_kind
-           real reward
-           text claim_token "fencing"
-           real lease_expires_at }
-    tasks { text task_id PK
-            int latest_version }
-    task_releases { int version PK
-            text path }
+    qa_reports }o--|{ jobs : "reviews (source jobs)"
+    qa_reports ||--|{ qa_task_runs : "one per task"
+    qa_task_runs ||--|| jobs : "its QA job (kind=qa)"
+    jobs ||--|{ runs : "tasks x attempts (+ retries)"
+    runs }o--|| task_releases : "task_id + task_version"
+    tasks ||--|{ task_releases : "versions v1, v2, ..."
+    runs |o--o| runs : retry_of
     qa_reports { text id PK
-           text job_ids }
+           text job_ids "source jobs"
+           text task_ids }
     qa_task_runs { text task_id PK
            text qa_job_id FK }
+    jobs { text id PK
+           text model "same for all its runs"
+           text kind "rollout or qa" }
+    runs { text id PK
+           text task_id FK
+           int task_version
+           text status
+           real reward
+           text claim_token "fencing" }
+    task_releases { text task_id PK
+           int version PK
+           text path }
+    tasks { text task_id PK
+            int latest_version }
 ```
+
+**In words:**
+* A **job** has many **runs** (tasks × attempts, plus retries), all using the job's model.
+* Each **run** records the task **and the version** it used (`task_id`, `task_version`), so many runs can use the same task, and a retry is a new run linked by `retry_of`.
+* A **task** has one or more **releases** (v1, v2, …), each an immutable copy with its own `path`; `tasks.latest_version` is the default for new jobs.
+* A **QA report** reviews one or more **source jobs** (`job_ids`, e.g. oracle + Sonnet + Haiku) and has one **QA task run** per task; each of those is backed by exactly one **QA job** (`kind = qa`) with a single run, the QA agent.
 
 * **Job status is derived, not stored.** It's computed from its runs (queued / running / cancelling / cancelled / completed), so it can never disagree with them.
 * **Summary semantics.** Each (task, attempt) counts once, using its **latest try**. Counts per status (`completed`, `failed:infra`, `failed:task`, `failed:timeout`, `cancelled`, …). **Mean reward** is over graded outcomes: completed runs **and agent timeouts** (graded on what the agent left; 0 if ungraded). Infra/task failures and cancellations have no grade and are excluded. **Pass rate** = attempts with reward 1 ÷ all attempts.
