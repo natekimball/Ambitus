@@ -242,38 +242,33 @@ ASCII version (for a terminal or whiteboard):
 ```mermaid
 erDiagram
     direction LR
-    qa_reports }o--|{ jobs : "job_ids → jobs.id (source jobs)"
-    qa_reports ||--|{ qa_task_runs : "qa_task_runs.qa_id → qa_reports.id"
-    qa_task_runs ||--|| jobs : "qa_job_id → jobs.id (QA job)"
-    jobs ||--|{ runs : "runs.job_id → jobs.id"
-    runs }o--|| task_releases : "(task_id, task_version) → release"
-    tasks ||--|{ task_releases : "task_releases.task_id → tasks"
-    runs |o--o| runs : "retry_of → runs.id"
+    qa_reports }o--|{ jobs : "reviews (source jobs)"
+    qa_reports ||--|{ qa_task_runs : "one per task"
+    qa_task_runs ||--|| jobs : "its QA job (kind=qa)"
+    jobs ||--|{ runs : "tasks x attempts (+ retries)"
+    runs }o--|| task_releases : "task_id + task_version"
+    tasks ||--|{ task_releases : "versions v1, v2, ..."
+    runs |o--o| runs : retry_of
     qa_reports { text id PK
-           text job_ids "JSON list of source jobs"
+           text job_ids "source jobs"
            text task_ids }
-    qa_task_runs { text qa_id PK,FK
-           text task_id PK
+    qa_task_runs { text task_id PK
            text qa_job_id FK }
     jobs { text id PK
            text model "same for all its runs"
            text kind "rollout or qa" }
     runs { text id PK
-           text job_id FK
            text task_id FK
-           int task_version FK
-           text retry_of FK
+           int task_version
            text status
            real reward
            text claim_token "fencing" }
-    task_releases { text task_id PK,FK
+    task_releases { text task_id PK
            int version PK
            text path }
     tasks { text task_id PK
             int latest_version }
 ```
-
-*Lines connect tables (Mermaid can't anchor a line to a column); each label names the key column it uses.*
 
 **In words:**
 * A **job** has many **runs** (tasks × attempts, plus retries), all using the job's model.
