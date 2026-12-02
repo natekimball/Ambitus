@@ -583,7 +583,7 @@ def test_qa_eligibility_and_bundle(env, monkeypatch):
     assert "config" not in __import__("json").loads((rd / "result.json").read_text())  # trimmed to safe fields
     assert (traces / "t1" / "task" / "instruction.md").read_text() == "do it"
     instr = (root / "instruction.md").read_text()
-    assert "check_fidelity" in instr and "check the lighting" in instr
+    assert "check_design" in instr and "check the lighting" in instr
     assert (root / "environment" / "Dockerfile").exists() and (root / "tests" / "test.sh").exists()
 
 
@@ -682,7 +682,7 @@ def test_multi_job_qa_labels_runs_and_lists_on_each_job(client, env):
     assert {(x["agent"], x["model"]) for x in man["tasks"]["t1"]} == {("oracle", "oracle"), ("claude-code", config.MODELS[0])}
     assert len(man["tasks"]["t1"]) == 3 and {j["job_id"] for j in man["jobs"]} == {oracle_job, model_job}
     instr = (env.config.DATA_DIR / "qa" / qid / "t1" / "instruction.md").read_text()
-    assert "reference_solution" in instr and "reward_correctness" in instr and "worker lost" in instr
+    assert "reference_solution" in instr and "grading_accuracy" in instr and "worker lost" in instr
     assert "lowest-reward and the highest-reward" in instr and ">= 0.5" in instr
     assert "programmatic or visual" in instr and "at or above the oracle" in instr
     assert [v["id"] for v in qa.reports_for_job(c, oracle_job)] == [qid] == [v["id"] for v in qa.reports_for_job(c, model_job)]
@@ -1066,3 +1066,32 @@ def test_dashboard_task_model_table(client, env):
     page = cl.get("/dashboard").text
     section = page[page.index("By task × model"):page.index("By job")]
     assert section.count('rowspan="3"') == 1 and section.count(">t1<") == 1
+
+
+def test_qa_has_six_categories_and_legacy_flags_still_display(env):
+    """Six consolidated categories; flags from older reports (11-category era) are mapped, not rejected."""
+    import json as _j
+    from pathlib import Path
+    from app import qa
+    assert qa.CATEGORIES == ("environment", "reference_solution", "grading_accuracy", "rubric_coverage",
+                             "check_design", "instruction_clarity")
+    c, jid = make_job(env)
+    _finish_runs(env, c, jid, [("completed", None, 1.0)])
+    qid = qa.create_qa(c, job_ids=[jid], task_ids=["t1"], context="", model="m", created_by="me")
+    instr = (env.config.DATA_DIR / "qa" / qid / "t1" / "instruction.md").read_text()
+    for cat in qa.CATEGORIES:
+        assert f"**{cat}**" in instr
+    for old in ("resources", "grader_behavior", "spurious_criterion", "check_fidelity"):
+        assert f"**{old}**" not in instr
+    qa_job = c.execute("SELECT qa_job_id FROM qa_task_runs WHERE qa_id=?", (qid,)).fetchone()[0]
+    run = runs(c, qa_job)[0]
+    d = env.config.RUNS_DIR / run["id"] / "t" / "artifacts" / "deliverables"
+    d.mkdir(parents=True)
+    old_flags = [{"task_id": "t1", "severity": "high", "category": c_, "issue": c_, "evidence": [{"run_id": None, "file": "f", "excerpt": "e"}],
+                  "recommendation": "r"} for c_ in ("resources", "reward_correctness", "coverage", "grading_method", "instruction_clarity")]
+    (d / "flags.json").write_text(_j.dumps(old_flags))
+    c.execute("UPDATE runs SET status='completed', trial_dir=? WHERE id=?", (str(d.parent.parent), run["id"]))
+    v = qa.report_view(c, qid)
+    assert v["status"] == "completed"
+    assert {f["issue"]: f["category"] for f in v["flags"]} == {"resources": "environment", "reward_correctness": "grading_accuracy",
+        "coverage": "rubric_coverage", "grading_method": "check_design", "instruction_clarity": "instruction_clarity"}

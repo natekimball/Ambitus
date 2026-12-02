@@ -19,8 +19,13 @@ from . import config, db
 from . import tasks as tasks_mod
 
 SEVERITIES = ("high", "medium", "low")
-CATEGORIES = ("resources", "environment", "grader_behavior", "reference_solution", "reward_correctness",
-              "instruction_clarity", "infra", "coverage", "spurious_criterion", "check_fidelity", "grading_method")
+CATEGORIES = ("environment", "reference_solution", "grading_accuracy", "rubric_coverage", "check_design",
+              "instruction_clarity")
+# Reports written before categories were consolidated (11 -> 6) still display, under their new category.
+LEGACY_CATEGORIES = {"resources": "environment", "infra": "environment", "grader_behavior": "grading_accuracy",
+                     "reward_correctness": "grading_accuracy", "coverage": "rubric_coverage",
+                     "spurious_criterion": "rubric_coverage", "check_fidelity": "check_design",
+                     "grading_method": "check_design"}
 MAX_FILE_BYTES = 15 * 1024 * 1024   # skip anything bigger (e.g. .blend files, long videos)
 SKIP_SUFFIXES = (".blend", ".blend1", ".bphys")
 TRIAL_FILES = ("agent/claude-code.txt", "agent/oracle.txt", "agent/exit-code.txt",
@@ -122,39 +127,33 @@ show what the policy saw while working and what the grader judged; later steps d
 Ignore platform interruptions that say nothing about the task: runs whose error is "worker lost" or "worker shut
 down", and cancelled runs (they were stopped on purpose). Their retries are separate runs.
 
-A. **From the rollouts (problems seen in practice):**
-1. **resources**: runs killed (exit code 137 / "Killed" / OOM) or timing out → recommend raising `memory_mb`,
-   `cpus` or a timeout in task.toml (cite how far runs got).
-2. **environment**: missing or broken assets, wrong paths, missing textures (e.g. renders showing magenta),
-   build failures.
-3. **grader_behavior**: a criterion that always passes regardless, flips between near-identical outputs, or where
-   the LLM judge contradicts the programmatic checks.
-4. **reference_solution**: if oracle runs exist, the reference (known-good) solution should get **full marks**.
-   For **every criterion the oracle fails, programmatic or visual**, open the oracle's render and decide which:
-   (a) the reference really doesn't satisfy that requirement → fix the reference solution (or relax the criterion);
-   (b) the requirement can't be verified from the render (e.g. hidden from the camera) → also flag `grading_method`;
-   (c) the judge/check is wrong → also flag `grader_behavior`. Say which and why, citing the judge's note.
-   If any model scores **at or above the oracle**, flag that rewards above the reference aren't meaningful until the
-   reference reaches full marks (high severity). If no oracle run was included, say in one low-severity flag that
-   the reference check could not be done.
-5. **reward_correctness**: compare high- and low-reward runs (across models and the oracle). **Required:** for each
-   task, open (Read tool) the render of the lowest-reward and the highest-reward completed run, and the oracle's if
-   present, before writing any reward finding; don't rely on the judge's note alone. Check each criterion's
-   pass/fail against what is actually visible: flag **false negatives** (fails on output that visibly satisfies it)
-   and **false positives** (passes on output that visibly doesn't). The **total reward** must also make sense: an
-   output that visibly fails the task (e.g. blank/black render, wrong object) should not score well.
-6. **instruction_clarity**: attempts interpreting a requirement in conflicting ways, pointing to ambiguity.
-7. **infra**: repeated sandbox/API errors specific to this task (not platform interruptions, see above).
+Work through these six categories. Each issue goes in **exactly one** category (the one that says what to fix).
 
-B. **From the task files (static review of the rubric against the instruction):**
-8. **coverage**: list every concrete requirement in instruction.md; flag each one no criterion checks.
-9. **spurious_criterion**: flag criteria that check something instruction.md never asked for.
-10. **check_fidelity**: read each function in checks.py; flag ones that don't actually test what the criterion text
-   says (too weak, gameable, or checking something else).
-11. **grading_method**: flag criteria checked the wrong way: visual judge for something checkable in the .blend
-   scene data, or programmatic for something only visible in the render.
+1. **environment**: the sandbox can't support the task: runs killed (exit code 137 / "Killed" / OOM) or timing out
+   (cite how far runs got; fix: raise `memory_mb` / `cpus` / a timeout in task.toml), missing or broken assets, wrong
+   paths, missing textures (renders showing magenta), image build failures, repeated sandbox/API errors specific to
+   this task (not platform interruptions, see above).
+2. **reference_solution**: if oracle runs exist, the reference (known-good) solution should get **full marks**.
+   For **every criterion the oracle fails, programmatic or visual**, open the oracle's render and decide: the
+   reference really doesn't satisfy that requirement (→ this category: fix the reference or relax the criterion),
+   the requirement can't be verified from the render (→ `check_design`), or the judge/check is wrong
+   (→ `grading_accuracy`). Say which and why, citing the judge's note. If any model scores **at or above the oracle**,
+   flag that rewards above the reference aren't meaningful until it reaches full marks (high severity). If no oracle
+   run was included, say so in one low-severity flag.
+3. **grading_accuracy**: verdicts that are wrong or unstable. **Required:** for each task, open (Read tool) the
+   render of the lowest-reward and the highest-reward completed run, and the oracle's if present, before writing any
+   finding here; don't rely on the judge's note alone. Flag **false negatives** (fails on output that visibly
+   satisfies it), **false positives** (passes on output that visibly doesn't; the **total reward** must make sense:
+   a blank/black render or wrong object should not score well), criteria that flip between near-identical outputs
+   (e.g. different verdicts on the same oracle scene), and the judge contradicting the programmatic checks.
+4. **rubric_coverage**: list every concrete requirement in instruction.md; flag each one **no criterion checks**,
+   and each criterion that checks something the instruction **never asked for**.
+5. **check_design**: a criterion checked badly: code in checks.py that doesn't really test what its text says (too
+   weak, gameable, checking something else), or the wrong method (visual judge for something checkable in the scene
+   data, programmatic for something only visible in the render, or a visual criterion the camera can't show).
+6. **instruction_clarity**: requirements that attempts interpret in conflicting ways, pointing to ambiguity.
 
-Review A and B together: use rollout evidence to support static findings (e.g. a criterion that no run, not even the
+Use the rollouts and the task files together: rollout evidence supports findings about the rubric and checks (e.g. a criterion that no run, not even the
 oracle, ever passes), and the task files to explain rollout findings.
 {context}
 ## Output: write `/app/flags.json`
@@ -170,9 +169,9 @@ A JSON list with **one object per issue** (an empty list `[]` if you truly find 
 Rules: every flag needs at least one piece of evidence quoting the actual file (an instruction line, a rubric id,
 a checks.py line, or a log excerpt). Do not invent issues. `high` = makes scores wrong or runs fail (always
 `high`: a visibly failed or empty output scoring >= 0.5, a weak run scoring at or above the oracle, the oracle not
-reaching full programmatic marks, runs killed by resource limits); `medium` = likely to mislead; `low` = minor.
+reaching full marks, runs killed by resource limits); `medium` = likely to mislead; `low` = minor.
 If one weakness has both a cause in the code and a visible effect on rewards, report it once under
-`reward_correctness` and name the cause (e.g. the checks.py function) in the recommendation. Validate the file with `jq . /app/flags.json` before you finish.
+`grading_accuracy` and name the cause (e.g. the checks.py function) in the recommendation. Validate the file with `jq . /app/flags.json` before you finish.
 """
 
 
@@ -429,7 +428,7 @@ def validate_flags(flags) -> list[dict]:
         missing = [k for k in ("task_id", "severity", "category", "issue", "evidence", "recommendation") if k not in f]
         if missing:
             raise ValueError(f"flag {i} missing {missing}")
-        if f["severity"] not in SEVERITIES or f["category"] not in CATEGORIES:
+        if f["severity"] not in SEVERITIES or (f["category"] not in CATEGORIES and f["category"] not in LEGACY_CATEGORIES):
             raise ValueError(f"flag {i}: bad severity/category {f['severity']}/{f['category']}")
         out.append(f)
     return out
@@ -449,6 +448,8 @@ def _task_result(conn, task_id: str, qa_job_id: str) -> dict:
                 out["flags"] = [{**f, "task_id": task_id} for f in validate_flags(json.loads(path.read_text()))]
             except (OSError, ValueError) as e:
                 out["status"], out["error"] = "failed", f"QA agent produced invalid output: {e}"
+    for f in out["flags"]:
+        f["category"] = LEGACY_CATEGORIES.get(f["category"], f["category"])
     order = {s: i for i, s in enumerate(SEVERITIES)}
     out["flags"].sort(key=lambda f: order.get(f["severity"], 9))
     return out

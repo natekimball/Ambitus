@@ -105,20 +105,17 @@ flowchart LR
 | `task/`: instruction.md, task.toml, rubric.json, checks.py, grader, solution | The task directory | To check the rubric against the instruction and the code against the rubric |
 | Optional context | The user | Extra focus, appended to the procedure |
 
-### What the procedure checks (one agent reviews both rollouts and task files and combines the evidence)
-| # | Category | Source | Looks for | Typical fix |
-|---|---|---|---|---|
-| 1 | `resources` | rollouts | Runs killed (exit 137 / OOM) or timing out | Raise `memory_mb` / `cpus` / timeout |
-| 2 | `environment` | rollouts | Missing/broken assets, wrong paths, magenta textures, build failures | Fix assets or Dockerfile |
-| 3 | `grader_behavior` | rollouts | Criterion always passes, flips on near-identical outputs, judge contradicts programmatic checks | Tighten or rewrite the criterion |
-| 4 | `reference_solution` | rollouts (oracle) | Oracle not reaching 1.0 programmatically: is the grader wrong or the reference? | Fix grader or reference |
-| 5 | `reward_correctness` | rollouts + renders | False negatives (fails visibly-correct output), false positives (passes visibly-wrong output), weak runs scoring ≥ oracle | Fix the criterion or the judge prompt |
-| 6 | `instruction_clarity` | rollouts | Attempts interpreting a requirement in conflicting ways | Clarify the instruction |
-| 7 | `infra` | rollouts | Repeated sandbox/API errors specific to this task (platform interruptions like "worker lost" are ignored) | Investigate environment/provider |
-| 8 | `coverage` | task files | Instruction requirements no criterion checks | Add criteria |
-| 9 | `spurious_criterion` | task files | Criteria checking things the instruction never asked | Remove or justify |
-| 10 | `check_fidelity` | task files | `checks.py` code doesn't test what the criterion text says (weak, gameable) | Strengthen the check |
-| 11 | `grading_method` | task files | Judge used for something checkable in the scene file, or vice versa | Switch method |
+### What the procedure checks: 6 categories (one agent reviews rollouts and task files together)
+Each issue goes in exactly one category, the one that says **what to fix**. (Consolidated from an earlier 11 whose overlaps made the agent misfile issues; old reports' flags are mapped to the new categories for display.)
+
+| Category | Looks for | Typical fix |
+|---|---|---|
+| `environment` | The sandbox can't support the task: runs killed (exit 137 / OOM) or timing out, missing/broken assets, magenta textures, build failures, task-specific sandbox/API errors (platform interruptions like "worker lost" are ignored) | Raise `memory_mb` / `cpus` / timeout in task.toml; fix assets or Dockerfile |
+| `reference_solution` | The oracle (known-good) can't get full marks because the **reference** doesn't satisfy the instruction; models scoring at or above the oracle (rewards above the reference aren't meaningful) | Fix the reference solution (or relax the criterion) |
+| `grading_accuracy` | Verdicts **wrong or unstable**: false positives (a blank render scoring 0.23), false negatives, criteria flipping between near-identical outputs (incl. the same oracle scene), judge contradicting the programmatic checks. Renders of the lowest/highest-reward runs and the oracle must be opened first | Fix the criterion or the judge prompt |
+| `rubric_coverage` | Rubric vs instruction: requirements **no criterion checks**, and criteria checking things **never asked for** | Add or remove criteria |
+| `check_design` | A criterion **checked badly**: `checks.py` code weaker than its text (gameable), or the wrong method (judge for something in the scene data, or a visual criterion the camera can't show) | Strengthen the check or switch method |
+| `instruction_clarity` | Requirements that attempts interpret in conflicting ways | Clarify the instruction |
 
 Agent behavior is deliberately **out of scope**: we QA the task, not the model. Every flag must quote evidence (an instruction line, a rubric id, a `checks.py` line, or a run's file excerpt).
 
@@ -136,6 +133,8 @@ Agent behavior is deliberately **out of scope**: we QA the task, not the model. 
 **Code:** `app/qa.py` (eligibility, per-task bundle, procedure, validation, report and per-task views; `qa_task_runs` table), routes in `app/web.py` (`POST /qa`, `POST /jobs/{id}/qa`, `GET /qa/new`, `GET /qa`, `GET /qa/{id}`), templates `qa_new.html`, `qa.html`, `qa_report.html`, the QA section of `job.html` and the checkboxes on `jobs.html`.
 
 ### Results so far (production)
+*Category names below are from the 11-category era: `resources`/`infra`→`environment`; `grader_behavior`/`reward_correctness`→`grading_accuracy`; `coverage`/`spurious_criterion`→`rubric_coverage`; `check_fidelity`/`grading_method`→`check_design`.*
+
 | QA | Jobs | Outcome |
 |---|---|---|
 | `97e692df3b1c` dynamic-water | oracle job `be7d5391b5e0` | **high `resources`**: oracle killed (exit 137) in all 3 attempts → raise `memory_mb` (the spec's own example; independently confirmed by our 8 GB rerun). Also `check_fidelity` (`subsurf_unapplied` only checks a modifier exists, verified in code), `coverage`, `instruction_clarity`. ~3.5 min, $0.07 |
@@ -680,7 +679,7 @@ See §14b: OOM (kernel log), CPU starvation (steal time and PSI from `/proc`), t
 Yes. Harbor's streaming re-downloads the agent's transcript from the sandbox every 2 s over SSH; the run page shows it plus the Harbor log, refreshing every 5 s (§P3).
 
 **Q: How does Task QA work?**
-Pick finished jobs (e.g. an oracle job plus model jobs) and tasks. Each task gets its own QA run: a generated Harbor task whose sandbox holds every rollout of that task (transcripts with pointers to the screenshots the agents saw, renders, grader reports, rewards) plus the task's own files. A Claude Code agent views all the images, reviews the rollouts and the rubric against the instruction (11 checks), and returns flags with evidence and a fix (§P2.4).
+Pick finished jobs (e.g. an oracle job plus model jobs) and tasks. Each task gets its own QA run: a generated Harbor task whose sandbox holds every rollout of that task (transcripts with pointers to the screenshots the agents saw, renders, grader reports, rewards) plus the task's own files. A Claude Code agent views all the images, reviews the rollouts and the rubric against the instruction (6 categories), and returns flags with evidence and a fix (§P2.4).
 
 **Q: How would you scale to 10,000 concurrent rollouts?**
 Postgres + `SKIP LOCKED`, S3 for artifacts and bundles, stateless autoscaled workers, per-model/per-user rate limiting, pre-warmed snapshots, and Daytona quota management (§13).
