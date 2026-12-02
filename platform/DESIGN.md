@@ -172,7 +172,7 @@ Agent behavior is deliberately **out of scope**: we QA the task, not the model. 
 ## 2. Architecture
 
 ```mermaid
-flowchart TB
+flowchart LR
     U[Browser<br/>Google login] -->|HTTPS| W
     S[Script / curl<br/>Bearer token] -->|HTTPS| W
     subgraph FLY[Fly machine: orchestration only]
@@ -181,14 +181,14 @@ flowchart TB
       H[harbor trial start<br/>one subprocess per run<br/>~400 MB each]
       subgraph VOL[Volume /data]
         DB[(SQLite WAL<br/>platform.db)]
+        TS[task versions<br/>tasks/&lt;id&gt;/vN/]
         RS[run artifacts<br/>runs/&lt;run_id&gt;/]
       end
       W <-->|read/write| DB
       K <-->|claim, lease, results| DB
       W -->|read files| RS
       K -->|spawns, signals, kills| H
-      TD[task versions<br/>data/tasks/&lt;id&gt;/vN]
-      H -->|reads task| TD
+      H -->|reads task| TS
       H -->|writes transcript,<br/>grades, deliverables| RS
     end
     subgraph DAY[Daytona sandbox: one per run, all the heavy compute]
